@@ -4,6 +4,9 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev15`: strict routers are followed; an UPDATE gets 500 while another
+  offer is being answered; a 2xx is retransmitted over TCP too; every final
+  response has a To tag; a URI with another `;transport=` raises `TransportError`.
 - `5.0.0.dev14`: a 2xx without a usable Contact, its own or that of its 1xx, is
   ACKed and ended with BYE before `DialogError`; UDP responses go to the Via
   `sent-by` port (or `maddr`) when it has no `rport`; `DigestServer` refuses

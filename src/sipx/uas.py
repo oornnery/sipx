@@ -331,6 +331,8 @@ class Uas:
         """Send the handler's final ``response`` and return it as sent."""
         loop = asyncio.get_running_loop()
         tx = exchange.tx
+        with contextlib.suppress(ParseError):  # a To that cannot be read stays as is
+            response = _reply(request, response, new_tag())
         response = _with_received(response, request, exchange.source)
         if request.method == "INVITE":
             self._uas_rseq.pop(request.call_id, None)
@@ -501,12 +503,11 @@ class Uas:
         """Answer a re-INVITE or UPDATE inside ``dialog``."""
         if dialog.id in self._offering:
             return Response.for_request(request, 491)  # glare (RFC 3261 §14.2)
-        if request.method == "INVITE" and dialog.id in self._answering:
+        if dialog.id in self._answering:  # §14.2, and RFC 3311 §5.2 for UPDATE
             return Response.for_request(
                 request, 500, headers=[("Retry-After", str(random.randint(0, 10)))]
             )
-        if request.method == "INVITE":
-            self._answering.add(dialog.id)
+        self._answering.add(dialog.id)
         try:
             call = self._calls.get(dialog.id)
             handler = self._handlers.get(request.method)
@@ -712,7 +713,9 @@ class Uas:
                     waited += interval
                 if dialog.state == "terminated":
                     return
-                if not self.transport.reliable:
+                # Over TCP too: a proxy on the way may go on over UDP. A failed
+                # send must not end the wait, which ends in a BYE.
+                with contextlib.suppress(SipError):
                     await self.transport.send(response.to_bytes(), remote)
                 interval = min(interval * 2, self.settings.t2)
         finally:

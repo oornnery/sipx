@@ -423,11 +423,21 @@ class AsyncUserAgent(Calls, Uas, Routing):
             )
         except SipError:
             return None
+        ours = self.settings.transport
+        sent = response.request
+        # A proxy takes the request from here, whatever the Contact's transport.
+        proxied = bool(self.settings.outbound_proxy) or (
+            sent is not None and "Route" in sent.headers
+        )
         candidates = [
             contact
             for contact in contacts
             if not contact.wildcard
             and contact.uri.scheme == "sip"
+            and (
+                proxied
+                or (contact.uri.get_parameter("transport") or ours).lower() == ours
+            )
             and contact.uri not in tried
         ]
         if not candidates:
@@ -728,7 +738,9 @@ class AsyncUserAgent(Calls, Uas, Routing):
                 self.spawn(self._end_fork(exchange.tx.request, response))
             elif (ack := exchange.acks[tag]) is not None:
                 # Our ACK was lost: the 2xx is being retransmitted.
-                await self.transport.send(ack.to_bytes(), exchange.remote)
+                # It follows the dialog's route, not the INVITE's (§13.2.2.4).
+                remote = await self._destination(ack)
+                await self.transport.send(ack.to_bytes(), remote)
 
     # -- helpers ---------------------------------------------------------
 

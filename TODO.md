@@ -17,6 +17,7 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Done
 
+- [x] protocol corrections found in review (5.0.0.dev15)
 - [x] #28 smaller protocol gaps in the agent (5.0.0.dev14)
 - [x] #23 the media follows a re-INVITE (5.0.0.dev13)
 - [x] #26 a timed-out call keeps retransmitting the INVITE (5.0.0.dev12)

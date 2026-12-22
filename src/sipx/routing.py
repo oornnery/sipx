@@ -50,21 +50,30 @@ class Routing:
     async def _destination(self: AsyncUserAgent, request: Request) -> Address:
         """Resolve where ``request`` goes.
 
-        The outbound proxy, else the first Route, else the Request-URI.
+        The outbound proxy, else the first Route, else the Request-URI. In a
+        dialog whose next hop is a strict router, that hop already is the
+        Request-URI and Route holds what comes after it (§12.2.1.1).
 
         Raises:
             TransportError: a ``sips:`` URI, which no transport here can
-                carry, or a host that does not resolve.
+                carry, one whose ``transport`` is not ours, or a host that
+                does not resolve.
         """
         routes = NameAddress.parse_all(request.headers.get_all("Route"))
+        first = routes[0].uri if routes and not routes[0].wildcard else None
+        # shortcut: a strict router followed by a loose one is not seen here;
+        # have the dialog give the next hop when such a route set shows up.
+        if first and request.to_tag is not None and not first.has_parameter("lr"):
+            first = None
         if self.settings.outbound_proxy:
             target = URI.parse(self.settings.outbound_proxy)
-        elif routes and not routes[0].wildcard:
-            target = routes[0].uri
         else:
-            target = request.uri
+            target = first or request.uri
         if "sips" in (target.scheme, request.uri.scheme):
             raise TransportError("sips: destinations are not supported")
+        ours = self.settings.transport
+        if (target.get_parameter("transport") or ours).lower() != ours:
+            raise TransportError(f"the destination needs a transport other than {ours}")
         host = target.get_parameter("maddr") or target.host
         return await resolve(host, target.port or DEFAULT_PORT)
 

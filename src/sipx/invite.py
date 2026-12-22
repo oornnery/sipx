@@ -33,6 +33,7 @@ from sipx.core.errors import (
     SipError,
     SipTimeoutError,
     TransactionError,
+    TransportError,
 )
 from sipx.core.ext import timer as session_timer
 from sipx.core.ext.prack import make_prack
@@ -146,7 +147,11 @@ class Calls:
             if _is_sdp(request):
                 self._sdp[dialog.id] = request.body
             if ack:
-                await self._ack(response)
+                try:
+                    await self._ack(response)
+                except TransportError:  # the callee cannot be reached: no call
+                    self._end_dialog(dialog)
+                    raise
             self._timer_from_response(dialog, response)
         return response
 
@@ -547,7 +552,8 @@ class Calls:
             if early is not None:
                 dialog.local_cseq = early.local_cseq
             self.dialogs[dialog.id] = dialog
-            await self._ack(response)
+            with contextlib.suppress(TransportError):  # the BYE ends the dialog
+                await self._ack(response)
             await self._bye(dialog)
 
     async def _cancel_quietly(
