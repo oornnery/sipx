@@ -1,69 +1,78 @@
 [project]
 name = "sipx"
-version = "4.0.0"
-description = "Python programmable Voice/SIP harness for call automation, IVR testing, technical softphones, and media validation"
+version = "5.0.0.dev1"
+description = "SIP for Python: a sans-I/O core and an async user agent"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = []
+keywords = ["sip", "voip", "sdp", "rtp", "sans-io", "asyncio"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Communications :: Internet Phone",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/oornnery/sipx"
+Issues = "https://github.com/oornnery/sipx/issues"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sipx"]
 
 [dependency-groups]
 dev = [
-    "cryptography>=49.0.0",
-    "pre-commit>=4.6.0",
+    "hypothesis>=6.170.8",
     "pytest>=9.0.3",
     "pytest-asyncio>=1.4.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.15.16",
-    "sipx-asterisk",
-    "sipx-cli",
-    "sipx-fastapi",
-    "sipx-harness",
-    "sipx-llm",
-    "sipx-scenarios",
-    "sipx-stt",
-    "sipx-tts",
     "taskipy>=1.14.1",
     "ty>=0.0.44",
 ]
 
-[tool.uv.sources]
-sipx-asterisk = { workspace = true }
-sipx-cli = { workspace = true }
-sipx-fastapi = { workspace = true }
-sipx-harness = { workspace = true }
-sipx-llm = { workspace = true }
-sipx-scenarios = { workspace = true }
-sipx-stt = { workspace = true }
-sipx-tts = { workspace = true }
+[tool.ruff]
+target-version = "py314"
+src = ["src"]
+line-length = 88
 
-[tool.uv.workspace]
-members = [
-    "apps/asterisk",
-    "apps/cli",
-    "apps/fastapi",
-    "apps/harness",
-    "apps/llm",
-    "apps/scenarios",
-    "apps/stt",
-    "apps/tts",
+[tool.ruff.lint]
+# S is bandit; ASYNC catches blocking calls inside coroutines.
+select = [
+    "ASYNC", "B", "BLE", "C4", "E4", "E7", "E9", "F", "I", "PERF", "PIE", "RUF",
+    "S", "SIM", "T20", "UP",
 ]
+ignore = [
+    "ASYNC109",  # request methods take timeout= on purpose, like asyncio.wait_for
+    "S104",      # a user agent binds 0.0.0.0 by default: it has to receive requests
+    "S311",      # random is only timer jitter; secrets for tags and keys
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [
-    "apps/asterisk/src",
-    "apps/cli/src",
-    "apps/fastapi/src",
-    "apps/harness/src",
-    "apps/llm/src",
-    "apps/scenarios/src",
-    "apps/stt/src",
-    "apps/tts/src",
-]
+addopts = "--strict-config --strict-markers --import-mode=importlib"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# An unclosed socket (ResourceWarning) or a coroutine never awaited fails the test.
+filterwarnings = ["error"]
 
-[tool.ty.rules]
-invalid-argument-type = "ignore"
+[tool.coverage.run]
+branch = true
+source = ["sipx"]
+
+[tool.taskipy.tasks]
+lint = { cmd = "ruff check . && ruff format --check .", help = "lint and format check" }
+format = { cmd = "ruff check --fix . && ruff format .", help = "fix what ruff can fix" }
+types = { cmd = "ty check src", help = "type check the package" }
+test = { cmd = "pytest -q --cov", help = "tests with coverage" }
+check = { cmd = "task lint && task types && task test", help = "everything CI runs" }

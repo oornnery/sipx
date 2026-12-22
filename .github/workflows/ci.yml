@@ -30,9 +30,6 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-groups
 
-      - name: Check console script
-        run: uv run --package sipx-cli sipx --help
-
       - name: Format check
         run: uv run ruff format --check .
 
@@ -40,10 +37,10 @@ jobs:
         run: uv run ruff check .
 
       - name: Type check
-        run: uv run ty check
+        run: uv run ty check src
 
       - name: Test
         run: uv run pytest
 
-      - name: Build workspace packages
-        run: uv build --all-packages
+      - name: Build
+        run: uv build

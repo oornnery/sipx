@@ -2,7 +2,7 @@
 
 ## Summary
 
-**4.0.0** is published on [PyPI](https://pypi.org/project/sipx/4.0.0/) (wheel + sdist). Release pipeline: push `master` → CI → `create-release.yml` publishes GitHub release → `release.yml` publishes root `sipx` to PyPI. API rename: `AuthDigest` + `Settings` (`AuthFlow`/`ClientConfig` deprecated aliases). Root `README.md` documents core `sipx` + `sipx.examples` only.
+**5.0.0** is being rebuilt on `dev` (`5.0.0.dev1`): single package, `src/sipx` with `sipx/core` sans-I/O, checked by `tests/test_layers.py`. Next: issue 8 (SIP text). Order in `TODO.md`. `uv run task check` is the gate. `master` and PyPI still carry 4.0.0, and the rest of this file describes it.
 
 Block `3.7.0` fixed hostname response correlation (`_remote_matches`), added `cancel.py`, CLI `--no-rport`/`--no-retransmit`, FastAPI `/sip/invite` + `/sip/cancel`. P0/P1/P2 RFC hardening is complete. `AsyncClient` is the only client runtime.
 

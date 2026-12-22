@@ -6,15 +6,13 @@
 | --- | --- | --- |
 | `ruff format --check .` | formatting | pass |
 | `ruff check .` | lint | pass |
-| `uv run ty check` | type check | pass |
-| `pytest tests/test_transport_base.py` | transport base tests | 6 pass |
-| `pytest tests/test_transport_registry.py` | transport registry tests | 8 pass |
-| `pre-commit run --all-files` | full local hooks | not run yet |
+| `uv run task check` | lint, format, types, tests (v5) | pass |
 
 ## Latest Results
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-22 | `uv run task check` (5.0.0.dev1) | pass | ruff, ty, 2 tests on the package skeleton; `uv build` builds wheel and sdist. |
 | 2026-06-13 | `uv run pytest -q` (block 3.7.0) | pass | 517 core pass incl. `_remote_matches` correlation-fix tests. |
 | 2026-06-13 | `uv run pytest apps -q` (block 3.7.0) | pass | CLI 20, FastAPI 9 (incl. invite/cancel), all app tests pass. |
 | 2026-06-13 | `uv run ruff check` / `ruff format --check` / `ty check` (3.7.0) | pass | Clean after hostname correlation fix + new surfaces. |
@@ -54,7 +52,6 @@
 | 2026-06-12 | `pytest tests/test_transport_tls.py` | pass | 12 tests pass for TlsTransport and TlsConfig implementation. |
 | 2026-06-12 | `ruff check sipx/transport/tls.py tests/test_transport_tls.py` | pass | All lint checks pass for TLS transport implementation. |
 | 2026-06-12 | `ruff format --check sipx/transport/tls.py tests/test_transport_tls.py` | pass | Format clean for TLS transport files. |
-| 2026-06-12 | `pytest tests/test_transport_registry.py` | pass | 8 tests pass for TransportRegistry and create_transport factory. |
 | 2026-06-12 | `ruff check sipx/transport/registry.py sipx/transport/tls.py` | pass | All lint checks pass for new registry and TLS stub. |
 | 2026-06-12 | `ruff format --check .` | pass | Format clean after registry and TLS stub additions. |
 | 2026-06-12 | `uv run ty check` | pass | Type-check gate passes after registry and TLS stub additions. |
