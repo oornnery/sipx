@@ -6,6 +6,7 @@ from sipx.core.sdp import (
     Codec,
     Connection,
     MediaDescription,
+    SessionDescription,
     answer_update,
     create_audio_answer,
     create_audio_offer,
@@ -195,6 +196,64 @@ def test_answer_direction_respects_offer(offered, wanted, expected) -> None:
     offer = create_audio_offer("192.0.2.20", 30000, direction=offered)
 
     answer = create_audio_answer(offer, "192.0.2.30", 40000, direction=wanted)
+
+    assert answer.media[0].direction == expected
+
+
+def _session_level(
+    description: SessionDescription, direction: str
+) -> SessionDescription:
+    """``description`` with its direction moved above the first ``m=``."""
+    for media in description.media:
+        media.attributes.remove((media.direction, None))
+    description.attributes.append((direction, None))
+    return parse_sdp(description.to_bytes())
+
+
+@pytest.mark.parametrize(
+    ("offered", "expected"), [("sendonly", "recvonly"), ("inactive", "inactive")]
+)
+def test_session_level_direction_applies_to_media_without_one(
+    offered, expected
+) -> None:
+    peer = create_audio_offer("192.0.2.2", 5000)
+    ours = create_audio_answer(peer, "192.0.2.1", 4000)
+    held = _session_level(peer.copy(), offered)
+    wire = held.to_bytes()
+
+    answer = create_audio_answer(held, "192.0.2.1", 4000)
+    assert answer.media[0].direction == expected
+    assert answer_update(ours, held).media[0].direction == expected
+    assert held.to_bytes() == wire
+
+    theirs = _session_level(answer.copy(), expected)
+    agreed = negotiate_audio(peer, theirs, local_is_offerer=False)
+    assert agreed is not None and agreed.direction == expected
+
+
+def test_media_level_direction_overrides_the_session_one() -> None:
+    offer = create_audio_offer("192.0.2.2", 5000)
+    offer.attributes.append(("inactive", None))
+
+    assert create_audio_answer(offer, "192.0.2.1", 4000).media[0].direction == (
+        "sendrecv"
+    )
+
+
+@pytest.mark.parametrize(
+    ("offered", "expected"),
+    [
+        ("sendrecv", "sendonly"),
+        ("sendonly", "inactive"),
+        ("recvonly", "sendonly"),
+        ("inactive", "inactive"),
+    ],
+)
+def test_answer_update_while_holding_never_exceeds_sendonly(offered, expected) -> None:
+    peer = create_audio_offer("192.0.2.2", 5000)
+    ours = create_audio_answer(peer, "192.0.2.1", 4000)
+
+    answer = answer_update(ours, next_version(peer, offered), holding=True)
 
     assert answer.media[0].direction == expected
 

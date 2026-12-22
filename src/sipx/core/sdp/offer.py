@@ -188,7 +188,7 @@ def create_audio_answer(
         )
         if offered.ptime is not None:
             media.attributes.append(("ptime", str(offered.ptime)))
-        media.set_direction(_answer_direction(offered.direction, direction))
+        media.set_direction(_answer_direction(offer.direction_for(offered), direction))
         answer.media.append(media)
     audio = [m for m in offer.media if m.media == "audio" and not m.is_rejected]
     srtp_only = bool(audio) and all("SAVP" in m.protocol for m in audio)
@@ -290,6 +290,7 @@ def answer_update(
     *,
     codecs: Iterable[Codec | str] | None = None,
     telephone_event: bool = True,
+    holding: bool = False,
 ) -> SessionDescription:
     """Answer a new offer in an established session (RFC 3264 §6, §8).
 
@@ -306,6 +307,9 @@ def answer_update(
         codecs: the codecs we support, as for :func:`create_audio_answer`;
             ``None`` means those of the section in ``previous``.
         telephone_event: accept RFC 4733 events when offered.
+        holding: this side has the peer on hold, so the answer never goes
+            beyond ``sendonly``: ``sendrecv`` gets ``sendonly`` and
+            ``sendonly`` gets ``inactive``.
 
     Raises:
         ParseError: the offer adds or removes media sections
@@ -330,7 +334,9 @@ def answer_update(
         if not common:
             answer.media[index] = _rejected(offered)
             continue
-        direction = _answer_direction(offered.direction, "sendrecv")
+        direction = _answer_direction(
+            offer.direction_for(offered), "sendonly" if holding else "sendrecv"
+        )
         media.formats = [str(codec.payload_type) for codec in common]
         media.attributes = _codec_attributes(common) + [
             item for item in media.attributes if item[0] not in ("rtpmap", "fmtp")
@@ -419,7 +425,7 @@ def negotiate_audio(
         connection = remote_session.connection_for(remote_media)
         if connection is None:
             raise ParseError("media has no connection", category="sdp-negotiation")
-        direction = answered.direction
+        direction = answer.direction_for(answered)
         if local_is_offerer:
             direction = _REVERSED_DIRECTION[direction]
         return NegotiatedAudio(
