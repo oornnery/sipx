@@ -66,7 +66,7 @@ from urllib.parse import unquote as unquote_percent
 
 from sipx.call import Call, IncomingCall
 from sipx.core.auth import AuthDigest
-from sipx.core.dialog import Dialog, DialogId
+from sipx.core.dialog import Dialog, DialogId, dialog_id_of
 from sipx.core.errors import SipError, SipTimeoutError, TransactionError, TransportError
 from sipx.core.ext.events import Event
 from sipx.core.ext.prack import RSeqTracker
@@ -392,8 +392,26 @@ class AsyncUserAgent(Calls, Uas, Routing):
             )
             fields.replace("CSeq", str(CSeq(sent.cseq.number + 1, sent.method)))
             request = Request(sent.method, target, fields, sent.body)
+            self._number_in_dialog(request)
         response.history = history
         return response
+
+    def _number_in_dialog(self, request: Request) -> None:
+        """Give a request sent again the next CSeq of its dialog, if it has one.
+
+        The dialog counts every request sent in it (RFC 3261 §12.2.1.1), so
+        the one after this must not reuse the number.
+        """
+        dialog_id = dialog_id_of(request, incoming=False)
+        if dialog_id is None:
+            return
+        dialog = self.dialogs.get(dialog_id) or self._early.get(dialog_id)
+        if dialog is None:
+            return
+        dialog.local_cseq += 1
+        if request.method == "INVITE":
+            dialog.invite_cseq = dialog.local_cseq
+        request.headers.replace("CSeq", str(CSeq(dialog.local_cseq, request.method)))
 
     def _redirect_target(self, response: Response, tried: list[URI]) -> URI | None:
         """The untried SIP Contact of a 300-302 with the highest ``q``."""
@@ -431,6 +449,7 @@ class AsyncUserAgent(Calls, Uas, Routing):
                 current = flow.send(response)
             except StopIteration:
                 break
+            self._number_in_dialog(current)
             history.append(response)
         return response
 

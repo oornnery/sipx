@@ -4,6 +4,9 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev11`: a request sent again inside a dialog, after a Digest challenge
+  or a redirect, takes the dialog's next CSeq, so the request after it is no
+  longer refused with `500`.
 - `5.0.0.dev10`: no packet can stop the agent from receiving. The receive loop
   logs an exception (`sipx` logger) and goes on, a peer's oversized number is
   ignored, and past `Limits.max_server_transactions` new requests get `503`.

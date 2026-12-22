@@ -371,10 +371,7 @@ class Calls:
                 self._offering.discard(dialog.id)
                 self._rseq.forget(dialog.id.call_id)  # RSeqs start over per INVITE
             sent = response.request or request
-            # A Digest retry raised the CSeq past what the dialog counted.
-            dialog.local_cseq = max(dialog.local_cseq, sent.cseq.number)
             if method == "INVITE":
-                dialog.invite_cseq = sent.cseq.number
                 if response.is_success and not encoded and _is_sdp(response):
                     # No offer sent: the 2xx carries one, the ACK the answer.
                     answer, accepted = await self._ack_answer(dialog, response.body)

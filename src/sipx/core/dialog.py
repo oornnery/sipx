@@ -106,7 +106,7 @@ class Dialog:
         local_cseq: CSeq of the last request we sent in this dialog.
         remote_cseq: CSeq of the last request we accepted, or ``None``.
         secure: the dialog was created over ``sips:`` and must stay secure.
-        invite_cseq: CSeq number of the INVITE that the next ACK confirms.
+        invite_cseq: CSeq number of our INVITE that the next ACK confirms.
         initiator: this side sent the dialog-creating request, so it owns
             the Call-ID (the glare back-off of §14.1 depends on it).
     """
@@ -276,8 +276,6 @@ class Dialog:
                 if self.remote_cseq is not None and number <= self.remote_cseq:
                     return False
                 self.remote_cseq = number
-                if request.method == "INVITE":
-                    self.invite_cseq = number
             if request.method in _TARGET_REFRESH and "Contact" in request.headers:
                 self.remote_target = _contact_uri(request)
             if request.method == "ACK" and self.state == "early":

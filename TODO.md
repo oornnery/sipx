@@ -6,7 +6,6 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 ## Pending
 
 - [ ] #13 agent: settings, send, receive, REGISTER
-- [ ] #25 bug: CSeq out of step after a Digest retry inside a dialog
 - [ ] #28 bug: smaller protocol gaps in the agent
 - [ ] #14 agent: calls
 - [ ] #23 bug: an answer to a re-INVITE ignores the offer
@@ -21,6 +20,7 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Done
 
+- [x] #25 CSeq after a Digest retry inside a dialog (5.0.0.dev11)
 - [x] #24 an oversized number stops the receive loop (5.0.0.dev10)
 - [x] #16 media: RTP, RTCP, G.711, DTMF (5.0.0.dev7)
 - [x] #12 transport: UDP and TCP (5.0.0.dev6)
