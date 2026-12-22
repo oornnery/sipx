@@ -5,12 +5,10 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Pending
 
-- [ ] #8 core: SIP text (URI, headers, message, framing)
 - [ ] #24 bug: an oversized number in a header stops the receive loop
 - [ ] #10 core: Digest auth
 - [ ] #27 bug: Digest fields outside ASCII raise TypeError
 - [ ] #9 core: SDP offer/answer
-- [ ] #11 core: transactions and dialog
 - [ ] #12 transport: UDP and TCP
 - [ ] #13 agent: settings, send, receive, REGISTER
 - [ ] #25 bug: CSeq out of step after a Digest retry inside a dialog
@@ -29,6 +27,7 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Done
 
+- [x] #11 core: transactions and dialog (5.0.0.dev3)
 - [x] #8 core: SIP text (5.0.0.dev2); the header side of #24
 - [x] #7 single package layout (5.0.0.dev1)
 

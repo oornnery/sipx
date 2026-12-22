@@ -4,6 +4,10 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev3`: `sipx.core.transaction` (the four RFC 3261 §17 state
+  machines, RFC 6026 Accepted state, time passed in) and `sipx.core.dialog`,
+  with their tests. One transaction module: the separate asyncio driver of the
+  v5 line is not ported.
 - `5.0.0.dev2`: `sipx.core.message` (URI, name-addr, tel URI, headers, Via,
   CSeq, requests and responses, stream framing), `sipx.core.errors` and
   `sipx.core.limits`, with their tests. A port number of any length in a Via
