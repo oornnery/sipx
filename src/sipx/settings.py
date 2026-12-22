@@ -31,8 +31,9 @@ type Hook = Callable[..., object]
 type HookEvent = Literal[
     "request", "provisional", "response", "incoming_request", "outgoing_response"
 ]
-"""When a hook runs. As a client: ``request`` sent, ``provisional`` (1xx)
-and final ``response`` received. As a server: ``incoming_request``
+"""When a hook runs. As a client: ``request`` sent (but not the ACK the
+transaction sends for a 3xx-6xx), ``provisional`` (1xx) and final
+``response`` received. As a server: ``incoming_request``
 received (ACK included, retransmissions not) and ``outgoing_response``
 sent, 1xx and final, each once."""
 

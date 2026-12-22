@@ -4,6 +4,9 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev19`: `sipx.redact()` gives a message's text with its credentials
+  masked, to print from an event hook; a retransmitted ACK no longer reaches
+  the `incoming_request` hooks.
 - `5.0.0.dev18`: a `CallReport` says how a call went (status, times, duration,
   who ended it): `Call.report` and `await call.wait()`, `IncomingCall.report`
   when refused or cancelled, `error.report` when `ua.call()` fails.

@@ -352,20 +352,29 @@ class Uas:
                 del self.dialogs[dialog_id]
 
     async def _on_ack(self: AsyncUserAgent, request: Request) -> None:
-        await self._emit("incoming_request", request)
         try:
             key = server_key(request)
         except TransactionError:
+            await self._emit("incoming_request", request)
             return
         exchange = self._server_exchanges.get(key)
         loop = asyncio.get_running_loop()
+        dialog_id = dialog_id_of(request, incoming=True)
+        dialog = self.dialogs.get(dialog_id) if dialog_id else None
+        if exchange is not None and exchange.tx.state == "accepted":
+            exchange = None  # a 2xx's ACK that reused the INVITE's branch
+        # An ACK nobody waits for any more is a retransmission: no hook.
+        if exchange is not None:
+            waited = exchange.tx.state == "completed"
+        else:
+            waited = dialog is None or dialog.id in self._acks
+        if waited:
+            await self._emit("incoming_request", request)
         if exchange is not None:  # ACK for a non-2xx final
             self.spawn(
                 self._perform(exchange, exchange.tx.receive(request, loop.time()))
             )
             return
-        dialog_id = dialog_id_of(request, incoming=True)
-        dialog = self.dialogs.get(dialog_id) if dialog_id else None
         if dialog is not None and dialog.receive_request(request):
             event = self._acks.pop(dialog.id, None)
             if event is not None:
