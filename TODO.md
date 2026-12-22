@@ -7,6 +7,29 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 - [ ] #22 release 5.0.0: PR `dev` to `master`, tag `v5.0.0`, PyPI
 
+Bugs, most harmful first:
+
+- [ ] #43 a TCP peer that does not read freezes or blocks the agent
+- [ ] #33 `call()` raises but the INVITE stays alive
+- [ ] #30 a re-INVITE that overtakes the ACK ends a healthy call
+- [ ] #34 a 200 that was not sent still creates a call
+- [ ] #38 wrong answers to a CANCEL
+- [ ] #31 an `on_change` handler can break the registration
+- [ ] #46 hold is ignored at session level and undone by the peer
+- [ ] #48 audio in the second agreed codec is dropped
+- [ ] #47 `send_dtmf` repeats or loses digits
+- [ ] #45 a host name that resolves to IPv6 first cannot be reached
+- [ ] #32 over TCP the Contact advertises the outgoing port
+- [ ] #40 a single CRLF closes the TCP connection after 32 s
+- [ ] #44 TCP send raises `KeyError` when the peer closes at once
+- [ ] #39 valid From and To values are refused with 400
+- [ ] #35 a BYE during a pending re-INVITE brings the dialog back
+- [ ] #36 subscription refresh floods or gives up too early
+- [ ] #37 CSeq reused after a PRACK and after a timed-out REGISTER
+- [ ] #41 Digest retries a rejected password; the ACK has no credentials
+- [ ] #42 smaller call, timer and DTMF bugs
+- [ ] #49 smaller RTP and RTCP bugs
+
 ## Done
 
 - [x] #22 v5 documentation and workflows (5.0.0.dev24)
