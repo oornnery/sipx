@@ -12,6 +12,7 @@
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-22 | `uv run task check` (5.0.0.dev2) | pass | 190 tests, coverage 92%: message, URI, headers, framing. |
 | 2026-12-22 | `uv run task check` (5.0.0.dev1) | pass | ruff, ty, 2 tests on the package skeleton; `uv build` builds wheel and sdist. |
 | 2026-06-13 | `uv run pytest -q` (block 3.7.0) | pass | 517 core pass incl. `_remote_matches` correlation-fix tests. |
 | 2026-06-13 | `uv run pytest apps -q` (block 3.7.0) | pass | CLI 20, FastAPI 9 (incl. invite/cancel), all app tests pass. |

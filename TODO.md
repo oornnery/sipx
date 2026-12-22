@@ -29,6 +29,7 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Done
 
+- [x] #8 core: SIP text (5.0.0.dev2); the header side of #24
 - [x] #7 single package layout (5.0.0.dev1)
 
 ## Out for now

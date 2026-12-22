@@ -4,6 +4,11 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev2`: `sipx.core.message` (URI, name-addr, tel URI, headers, Via,
+  CSeq, requests and responses, stream framing), `sipx.core.errors` and
+  `sipx.core.limits`, with their tests. A port number of any length in a Via
+  `rport` or a URI is refused before `int()`. `option_tags` lives in
+  `sipx.core.message`.
 - `5.0.0.dev1`: one package in `src/sipx`, with the sans-I/O protocol under
   `sipx/core` and a layer test that keeps it free of I/O. Removed the 4.0.0
   package, its tests, the bundled apps and the Asterisk workflow. No runtime
