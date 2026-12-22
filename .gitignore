@@ -74,6 +74,9 @@ __pypackages__/
 # Virtual environments
 .venv/
 
+# Local secrets (the interop lab reads .env, see docs/interop.md)
+.env
+
 .*_cache/
 *.log
 

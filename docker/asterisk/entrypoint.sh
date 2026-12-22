@@ -1,0 +1,23 @@
+#!/bin/sh
+# Write the lab passwords from the environment into pjsip_auth.conf, then hand
+# over to the image's own entrypoint.
+set -eu
+
+: "${LAB_PASSWORD_1001:?set it in .env}"
+: "${LAB_PASSWORD_1002:?set it in .env}"
+
+cat >/etc/asterisk/pjsip_auth.conf <<EOF
+[1001-auth]
+type = auth
+auth_type = userpass
+username = 1001
+password = ${LAB_PASSWORD_1001}
+
+[1002-auth]
+type = auth
+auth_type = userpass
+username = 1002
+password = ${LAB_PASSWORD_1002}
+EOF
+
+exec /usr/local/bin/entrypoint.sh "$@"

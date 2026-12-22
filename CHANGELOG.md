@@ -4,6 +4,10 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev23`: `examples/` (register, options, message, call, answer,
+  presence, transfer, trace, soundcard, loopback), the `sipx` command
+  (`register`, `options`, `message`, `call`) and an interop lab with Asterisk
+  and SIPp (`compose.yml`, `docs/interop.md`).
 - `5.0.0.dev22`: `sipx.core.ext.identity` documents how to send identity and
   privacy headers on a call and how the callee reads them.
 - `5.0.0.dev21`: documented that Replaces takes over confirmed calls only; an

@@ -1,6 +1,6 @@
 [project]
 name = "sipx"
-version = "5.0.0.dev22"
+version = "5.0.0.dev23"
 description = "SIP for Python: a sans-I/O core and an async user agent"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -15,6 +15,9 @@ classifiers = [
     "Topic :: Communications :: Internet Phone",
     "Typing :: Typed",
 ]
+
+[project.scripts]
+sipx = "sipx.cli:main"
 
 [project.urls]
 Repository = "https://github.com/oornnery/sipx"
@@ -57,6 +60,8 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
+"examples/**" = ["T201"]  # printing is what an example does
+"src/sipx/cli.py" = ["T201"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

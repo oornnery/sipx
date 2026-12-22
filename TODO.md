@@ -5,11 +5,11 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Pending
 
-- [ ] #21 examples, CLI and interop lab
 - [ ] #22 release 5.0.0
 
 ## Done
 
+- [x] #21 examples, CLI and interop lab (5.0.0.dev23)
 - [x] #20 identity headers (5.0.0.dev22)
 - [x] #19 REFER and Replaces (5.0.0.dev21)
 - [x] #18 SUBSCRIBE/NOTIFY, presence, BLF, PUBLISH (5.0.0.dev20)
