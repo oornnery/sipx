@@ -2,7 +2,7 @@
 
 ## Summary
 
-**5.0.0** is being rebuilt on `dev` (`5.0.0.dev3`): single package, `src/sipx` with `sipx/core` sans-I/O, checked by `tests/test_layers.py`. Done: issues 7, 8. Next: issue 10 (Digest). Order in `TODO.md`. `uv run task check` is the gate. `master` and PyPI still carry 4.0.0, and the rest of this file describes it.
+**5.0.0** is being rebuilt on `dev` (`5.0.0.dev4`): single package, `src/sipx` with `sipx/core` sans-I/O, checked by `tests/test_layers.py`. Done: issues 7, 8. Next: issue 9 (SDP). Order in `TODO.md`. `uv run task check` is the gate. `master` and PyPI still carry 4.0.0, and the rest of this file describes it.
 
 Block `3.7.0` fixed hostname response correlation (`_remote_matches`), added `cancel.py`, CLI `--no-rport`/`--no-retransmit`, FastAPI `/sip/invite` + `/sip/cancel`. P0/P1/P2 RFC hardening is complete. `AsyncClient` is the only client runtime.
 
