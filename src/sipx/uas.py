@@ -468,6 +468,8 @@ class Uas:
             if method == "BYE" and dialog is not None and response.is_success:
                 why = request.headers.get("Reason", "BYE")
                 self._end_dialog(dialog, "remote", why)  # wakes wait() (§15.1.2)
+            if method == "SUBSCRIBE" and response.is_success:
+                self._accept_subscription(request, response, dialog)
             return response
         if method == "OPTIONS":
             return Response.for_request(

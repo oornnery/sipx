@@ -1,4 +1,5 @@
-"""Long-lived handles: Registration, Subscription, Transfer and IncomingRefer.
+"""Long-lived handles: Registration, Publication, Subscription, Transfer and
+IncomingRefer.
 
 Each one wraps a request that has to be repeated or followed up: a binding
 refreshed before it expires, a subscription refreshed and fed by NOTIFY, a
@@ -25,6 +26,7 @@ from sipx.core.errors import (
     SipTimeoutError,
     StatusError,
 )
+from sipx.core.ext import publication
 from sipx.core.ext.events import Event, SubscriptionState, sipfrag, sipfrag_status
 from sipx.core.message import Request, Response
 from sipx.core.message.framing import PING
@@ -201,6 +203,231 @@ class Registration:
 
     async def __aexit__(self, *exc_info: object) -> None:
         await self.close()
+
+
+class Publication:
+    """Event state published until :meth:`close` (RFC 3903).
+
+    The ``SIP-ETag`` of each 2xx goes back in ``SIP-If-Match``: a refresh
+    before the expiry carries no body, :meth:`update` carries the new one,
+    :meth:`close` sends ``Expires: 0``. A ``412 Conditional Request Failed``
+    means the server lost the state, so it is published again. A ``423`` is
+    retried once with ``Min-Expires``. A refresh that fails is stored in
+    :attr:`error` and tried again after :data:`RETRY_DELAY` seconds.
+
+    Attributes:
+        body: the state as last published.
+        etag: the entity-tag of the publication.
+        response: the last final response to a PUBLISH.
+        expires: seconds the server granted.
+        error: the last refresh failure, cleared by a successful refresh.
+    """
+
+    def __init__(self, ua: AsyncUserAgent, request: Request, expires: int) -> None:
+        self._ua = ua
+        self._template = request
+        self._cseq = request.cseq.number - 1
+        self._lock = asyncio.Lock()
+        self.body = request.body
+        self.requested = expires
+        self.etag: str | None = None
+        self.response: Response | None = None
+        self.expires: int | None = None
+        self.error: SipError | None = None
+        self._task: asyncio.Task[object] | None = None
+
+    @property
+    def active(self) -> bool:
+        """``True`` while the publication is being refreshed."""
+        return self._task is not None and not self._task.done()
+
+    async def _start(self) -> None:
+        await self._publish()
+        self._task = self._ua.spawn(self._refresh_loop())
+
+    async def _publish(self, body: bytes = b"") -> None:
+        async with self._lock:
+            response = await self._send(self.requested, body)
+            if response.status_code == 412:
+                self.etag = None
+                response = await self._send(self.requested, body)
+            minimum = publication.min_expires_of(response)
+            if response.status_code == 423 and minimum is not None:
+                self.requested = minimum
+                response = await self._send(self.requested, body)
+            self.response = response
+            response.raise_for_status()
+            self.etag = publication.etag_of(response)
+            granted = publication.expires_of(response)
+            self.expires = self.requested if granted is None else granted
+
+    async def _send(self, expires: int, body: bytes) -> Response:
+        if self.etag is None:  # an initial PUBLISH carries the state
+            body = body or self.body
+        headers = Headers(self._template.headers)
+        headers.replace("CSeq", str(CSeq(self._cseq + 1, "PUBLISH")))
+        headers.replace("Expires", str(expires))
+        if not body:
+            del headers["Content-Type"]
+        request = Request("PUBLISH", self._template.uri, headers, body)
+        if self.etag is not None:
+            publication.set_if_match(request, self.etag)
+        response = await self._ua.send(request)
+        self._cseq = (response.request or request).cseq.number
+        return response
+
+    async def update(self, body: bytes) -> None:
+        """Replace the published state with ``body``.
+
+        Raises:
+            StatusError: the server refused it.
+        """
+        await self._publish(body)
+        self.body = body
+
+    async def _refresh_loop(self) -> None:
+        delay = refresh_delay(self.expires or self.requested)
+        while True:
+            await asyncio.sleep(delay)
+            try:
+                await self._publish()
+            except SipError as exc:
+                self.error = exc
+                delay = RETRY_DELAY
+            else:
+                self.error = None
+                delay = refresh_delay(self.expires or self.requested)
+
+    async def close(self) -> None:
+        """Stop refreshing and remove the publication (``Expires: 0``)."""
+        if self._task is None:
+            return
+        async with self._lock:  # a PUBLISH in flight finishes first
+            task, self._task = self._task, None
+            if task is None:
+                return
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+            if self.etag is not None:
+                with contextlib.suppress(SipError):
+                    await self._send(0, b"")
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.close()
+
+
+class EventPublishing:
+    """``publish`` and ``notify`` of :class:`~sipx.AsyncUserAgent`."""
+
+    @opening
+    async def publish(
+        self: AsyncUserAgent,
+        uri: str | URI,
+        body: bytes,
+        *,
+        event: str = "presence",
+        content_type: str = "application/pidf+xml",
+        expires: int = 3600,
+        headers: HeaderInput = (),
+    ) -> Publication:
+        """Publish ``body`` as the ``event`` state of ``uri`` (RFC 3903).
+
+        Raises:
+            ParseError: ``event`` is not a valid Event value.
+            StatusError: the server refused the PUBLISH.
+        """
+        fields = Headers(headers)
+        fields.replace("Event", str(Event.parse(event)))
+        fields.replace("Content-Type", content_type)
+        fields.replace("Expires", str(expires))
+        request = self.build_request("PUBLISH", uri, headers=fields, body=body)
+        handle = Publication(self, request, expires)
+        await handle._start()
+        return handle
+
+    async def notify(
+        self: AsyncUserAgent,
+        subscribe: Request,
+        body: bytes = b"",
+        *,
+        state: str | None = None,
+        content_type: str = "application/pidf+xml",
+        headers: HeaderInput = (),
+    ) -> Response:
+        """Send a NOTIFY of the subscription a ``SUBSCRIBE`` handler accepted.
+
+        ``subscribe`` is the request the handler got; spawn the first NOTIFY
+        from the handler (``ua.spawn(ua.notify(request, body))``), as the
+        subscription exists once it has returned a 2xx. Without ``state``,
+        it is ``active;expires=`` what is left of the time the 2xx granted,
+        or ``terminated;reason=timeout`` once none is. A terminated state, a
+        ``481`` or no answer ends the subscription.
+
+        Raises:
+            DialogError: no subscription was accepted for ``subscribe``.
+        """
+        key = (subscribe.call_id, subscribe.from_address.tag)
+        entry = self._notifying.get(key)
+        if entry is None:
+            raise DialogError("no subscription was accepted for this SUBSCRIBE")
+        dialog, deadline, _ = entry
+        if state is None:
+            left = round(deadline - asyncio.get_running_loop().time())
+            state = f"active;expires={left}"
+            if left <= 0:
+                state = "terminated;reason=timeout"
+        fields = Headers(headers)
+        fields.replace("Event", subscribe.headers.get("Event", ""))
+        fields.replace("Subscription-State", state)
+        fields.replace("Contact", self._contact(dialog.local.to_wire()))
+        if body:
+            fields.replace("Content-Type", content_type)
+        request = dialog.create_request("NOTIFY", headers=fields, body=body)
+        if SubscriptionState.parse(state).is_terminated:
+            self._drop_subscription(key)
+        try:
+            response = await self.send(request)
+        except SipTimeoutError:
+            self._drop_subscription(key)
+            raise
+        if response.status_code in (408, 481):  # RFC 6665 §4.2.2
+            self._drop_subscription(key)
+        return response
+
+    def _accept_subscription(
+        self: AsyncUserAgent,
+        request: Request,
+        response: Response,
+        dialog: Dialog | None,
+    ) -> None:
+        """Complete the 2xx to a SUBSCRIBE and keep its dialog for NOTIFY."""
+        if "Expires" not in response.headers:
+            response.headers.add("Expires", request.headers.get("Expires", "3600"))
+        if "Contact" not in response.headers:
+            aor = response.to_address.uri
+            response.headers.add("Contact", self._contact(str(aor)))
+        key = (request.call_id, request.from_address.tag)
+        owned = False  # a dialog shared with a call is not ours to remove
+        if key in self._notifying:  # a refresh
+            dialog, _, owned = self._notifying[key]
+        elif dialog is None:
+            # shortcut: a subscription left to expire keeps its dialog until
+            # the agent closes; add an expiry timer for long-running notifiers.
+            dialog = Dialog.from_uas(request, response)
+            self.dialogs[dialog.id] = dialog
+            owned = True
+        granted = _seconds(response.headers.get("Expires")) or 0
+        deadline = asyncio.get_running_loop().time() + granted
+        self._notifying[key] = (dialog, deadline, owned)
+
+    def _drop_subscription(self: AsyncUserAgent, key: tuple[str, str | None]) -> None:
+        entry = self._notifying.pop(key, None)
+        if entry is not None and entry[2]:
+            self.dialogs.pop(entry[0].id, None)
 
 
 class Subscription:

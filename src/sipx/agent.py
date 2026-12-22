@@ -85,7 +85,7 @@ from sipx.core.transaction import (
 )
 from sipx.helpers import _encode, _Exchange, _host, opening
 from sipx.invite import Calls, _SessionTimer
-from sipx.managed import Registration, Subscription, Transfer
+from sipx.managed import EventPublishing, Registration, Subscription, Transfer
 from sipx.routing import Routing
 from sipx.settings import EventHooks, Handler, Hook, HookEvent, Options, Settings
 from sipx.transport import Address, Transport, create_transport
@@ -107,7 +107,7 @@ _URI_HEADERS_IGNORED = frozenset(
 )  # fmt: skip
 
 
-class AsyncUserAgent(Calls, Uas, Routing):
+class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
     """Asynchronous SIP user agent (UAC and UAS) over one transport.
 
     Args:
@@ -171,6 +171,9 @@ class AsyncUserAgent(Calls, Uas, Routing):
         # Handles that NOTIFYs are routed to.
         self._subscriptions: dict[DialogId, Subscription] = {}
         self._pending_subscriptions: dict[str, Subscription] = {}  # by Call-ID
+        # Subscriptions we serve, by the SUBSCRIBE's Call-ID and From tag.
+        # The value is (dialog, expiry deadline, whether the dialog is ours).
+        self._notifying: dict[tuple[str, str | None], tuple[Dialog, float, bool]] = {}
         self._transfers: dict[DialogId, Transfer] = {}
         # Call objects to tell when their dialog ends, and INVITEs an
         # on_call handler is answering, by server transaction key.

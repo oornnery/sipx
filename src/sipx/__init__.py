@@ -21,7 +21,7 @@ Everything else at the protocol level is imported from :mod:`sipx.core`,
 :mod:`sipx.transport` and :mod:`sipx.rtp`.
 """
 
-__version__ = "5.0.0.dev19"
+__version__ = "5.0.0.dev20"
 
 from sipx.agent import AsyncUserAgent
 from sipx.call import Call, IncomingCall, MediaSession
@@ -43,7 +43,13 @@ from sipx.core.message import Request, Response, new_call_id, new_tag
 from sipx.core.message.status import SIPMethod, SIPStatus
 from sipx.core.message.uri import URI, NameAddress, TelURI
 from sipx.core.report import CallReport
-from sipx.managed import IncomingRefer, Registration, Subscription, Transfer
+from sipx.managed import (
+    IncomingRefer,
+    Publication,
+    Registration,
+    Subscription,
+    Transfer,
+)
 from sipx.settings import EventHooks, HookEvent, Settings
 from sipx.trace import redact
 
@@ -65,6 +71,7 @@ __all__ = [
     "MediaSession",
     "NameAddress",
     "ParseError",
+    "Publication",
     "Registration",
     "Request",
     "Response",

@@ -4,6 +4,9 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev20`: `ua.publish()` keeps event state published (RFC 3903);
+  `ua.notify()` sends the NOTIFYs of a SUBSCRIBE an `on("SUBSCRIBE")` handler
+  accepted, whose 2xx now carries Expires and Contact.
 - `5.0.0.dev19`: `sipx.redact()` gives a message's text with its credentials
   masked, to print from an event hook; a retransmitted ACK no longer reaches
   the `incoming_request` hooks.
