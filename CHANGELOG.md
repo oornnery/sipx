@@ -4,6 +4,9 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev6`: `sipx.transport`: UDP and TCP over asyncio (RFC 3261 §18),
+  with `create_transport(name)` in place of the plugin registry. Names resolve
+  with `getaddrinfo`. No TLS, WebSocket, STUN or DNS SRV.
 - `5.0.0.dev4`: `sipx.core.auth`: Digest client flow and `DigestServer` (RFC
   3261 §22, RFC 7616), MD5 and SHA-256, `qop=auth` and the RFC 2069 form.
   `qop=auth-int` is gone. Credentials with non-ASCII text fail verification

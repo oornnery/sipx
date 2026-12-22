@@ -12,6 +12,7 @@
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-22 | `uv run task check` (5.0.0.dev6) | pass | transport: 18 tests on loopback; full suite 351 tests. |
 | 2026-12-22 | `uv run task check` (5.0.0.dev4) | pass | 34 tests in auth, with the non-ASCII regressions. |
 | 2026-12-22 | `uv run task check` (5.0.0.dev3) | pass | 40 tests in transaction and dialog; scoped to the block while other modules land. |
 | 2026-12-22 | `uv run task check` (5.0.0.dev2) | pass | 190 tests, coverage 92%: message, URI, headers, framing. |

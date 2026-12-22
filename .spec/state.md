@@ -2,7 +2,7 @@
 
 ## Current Objective
 
-`sipx` is being rebuilt as **5.0.0** on `dev`: one package, a sans-I/O core in `src/sipx/core` and an async user agent on top, ported and cut down from an unpublished v5 line. Plan and order: `TODO.md` and the `v5` milestone (issues 7-28). `5.0.0.dev1` removed the 4.0.0 package, tests and apps; `dev2` added `sipx.core.message`, `errors` and `limits`. `dev3`: #11 core: transactions and dialog. `dev4`: #10 core: Digest auth, #27. `master` and PyPI still carry 4.0.0. Everything below describes 4.0.0.
+`sipx` is being rebuilt as **5.0.0** on `dev`: one package, a sans-I/O core in `src/sipx/core` and an async user agent on top, ported and cut down from an unpublished v5 line. Plan and order: `TODO.md` and the `v5` milestone (issues 7-28). `5.0.0.dev1` removed the 4.0.0 package, tests and apps; `dev2` added `sipx.core.message`, `errors` and `limits`. `dev3`: #11 core: transactions and dialog. `dev4`: #10 core: Digest auth, #27. `dev6`: #12 transport: UDP and TCP. `master` and PyPI still carry 4.0.0. Everything below describes 4.0.0.
 
 ## Sources Read
 
