@@ -12,6 +12,7 @@
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-22 | `uv run task check` (5.0.0) | pass | ruff, ty, 702 tests; the 487 of a cancelled call reaches the `outgoing_response` hook. |
 | 2026-12-22 | public Mizu VoIP demo server, UDP 5060, behind NAT (5.0.0) | pass | OPTIONS, REGISTER with Digest, call to the test IVR with DTMF, calls between the two demo accounts (inbound and outbound, ACK, BYE from either side, CANCEL while ringing), RTP both ways |
 | 2026-12-22 | interop lab, `docs/interop.md` (5.0.0) | pass | Asterisk 22.12: register, OPTIONS (UDP, TCP), echo call with hold/resume, DTMF call, presence, BLF, user-to-user call, transfer, `sipx` CLI over TCP; SIPp uas.xml and uac.xml |
 | 2026-12-22 | `uv run task check` (5.0.0.dev24) | pass | ruff, ty, 700 tests; `uv build` builds wheel and sdist. |

@@ -674,8 +674,14 @@ class Uas:
         tx = exchange.tx
         if tx.state == "proceeding":
             terminated = Response.for_request(tx.request, 487, to_tag=new_tag())
-            loop = asyncio.get_running_loop()
-            self.spawn(self._perform(exchange, tx.respond(terminated, loop.time())))
+            actions = tx.respond(terminated, asyncio.get_running_loop().time())
+
+            async def send() -> None:
+                # Sent first: a hook that raises must not leave the INVITE open.
+                await self._perform(exchange, actions)
+                await self._emit("outgoing_response", terminated)
+
+            self.spawn(send())
             self._drop_early(cancel.call_id)
             incoming = self._incoming.get((branch, sent_by, "INVITE"))
             if incoming is not None:

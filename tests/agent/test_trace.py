@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from sipx import AsyncUserAgent, Request, Response, new_tag, redact
+from sipx import AsyncUserAgent, IncomingCall, Request, Response, new_tag, redact
 from sipx.core.auth import DigestServer
 from sipx.core.message import parse_message
 
@@ -88,6 +88,41 @@ def test_redact_leaves_no_secret(line: str) -> None:
     for newline in ("\r\n", "\n"):
         raw = newline.join(["OPTIONS sip:b:SECRET@h SIP/2.0", line, "", ""])
         assert "SECRET" not in redact(raw.encode())
+
+
+async def test_hooks_see_the_487_of_a_cancelled_call_once() -> None:
+    sent: list[int] = []
+    ringing = asyncio.Event()
+
+    def trace(response: Response) -> None:
+        sent.append(response.status_code)
+        if response.status_code == 487:
+            raise RuntimeError("a broken hook")
+
+    hooks = {"outgoing_response": [trace]}
+    async with (
+        AsyncUserAgent(local_address=LOCAL, event_hooks=hooks) as callee,
+        AsyncUserAgent(local_address=LOCAL) as caller,
+    ):
+
+        @callee.on_call
+        async def incoming(call: IncomingCall) -> None:
+            await call.ring()
+            ringing.set()
+            await call.wait_cancelled()
+
+        host, port = callee.transport.local_address
+        placing = asyncio.create_task(caller.call(f"sip:bob@{host}:{port}", b"v=0\r\n"))
+        await asyncio.wait_for(ringing.wait(), 2)
+        await asyncio.sleep(0.05)
+        placing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await placing
+        await asyncio.sleep(0.05)  # under T1: no retransmission can hide a miss
+        [tx] = [e.tx for e in callee._server_exchanges.values() if e.tx.is_invite]
+        assert tx.state == "confirmed"  # the 487 went out and its ACK came back
+    assert sent.count(487) == 1
+    assert sent.count(200) == 1  # the CANCEL's own answer
 
 
 @pytest.mark.parametrize("branch", ["z9hG4bKack", "z9hG4bKinv"])
