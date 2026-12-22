@@ -5,7 +5,6 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Pending
 
-- [ ] #13 agent: settings, send, receive, REGISTER
 - [ ] #14 agent: calls
 - [ ] #15 agent: OPTIONS, MESSAGE, INFO and SIP trace
 - [ ] #18 extensions: SUBSCRIBE/NOTIFY, presence, BLF, PUBLISH
@@ -16,6 +15,7 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Done
 
+- [x] #13 settings, send, receive, REGISTER, several accounts (5.0.0.dev17)
 - [x] #17 PRACK and session timers, off unless asked (5.0.0.dev16)
 - [x] protocol corrections found in review (5.0.0.dev15)
 - [x] #28 smaller protocol gaps in the agent (5.0.0.dev14)

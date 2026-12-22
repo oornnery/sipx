@@ -4,6 +4,8 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev17`: one `AsyncUserAgent` per account runs side by side in one
+  event loop, and a trunk calls and is called with no `register()`.
 - `5.0.0.dev16`: session timers are off unless `session_expires` is set or the
   peer requires them; `progress()` is reliable only with `reliable=True` or
   `Require: 100rel`; a missing PRACK fails after 64*T1, not twice that.
