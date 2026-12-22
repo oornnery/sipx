@@ -449,28 +449,37 @@ class RtpSession:
         """Send one RFC 4733 key press lasting ``duration`` milliseconds.
 
         Packets go out every ``ptime`` with growing duration, then the end
-        packet three times (§2.5.1.4). The audio timestamp moves past the
-        event afterwards.
+        packet three times (§2.5.1.4). All of them carry the timestamp of the
+        start of the event, and the audio timestamp moves past it right away.
 
         Raises:
-            ValueError: no ``telephone_event`` payload type, or not a digit.
+            ValueError: no ``telephone_event`` payload type, not a digit, or a
+                duration over the 65535 timestamp units (8191 ms at 8 kHz) an
+                event can say.
         """
         if self.telephone_event is None:
             raise ValueError("peer did not negotiate telephone-event")
-        TelephoneEvent.for_digit(digit)
         step = self.samples_per_packet
         total = max(duration * self.sample_rate // 1000, step)
+        # Built first: it refuses a bad digit or duration before anything is sent.
+        end = TelephoneEvent.for_digit(digit, end=True, duration=total)
+        # Audio sent while the key is down must not share or move this (§2.5.1.2).
+        timestamp = self._timestamp
+        self._timestamp = (timestamp + total) & 0xFFFFFFFF
         elapsed, first = 0, True
         while elapsed < total:
             elapsed = min(elapsed + step, total)
             event = TelephoneEvent.for_digit(digit, duration=elapsed)
-            self._packet(self.telephone_event, event.to_bytes(), marker=first)
+            self._packet(
+                self.telephone_event,
+                event.to_bytes(),
+                marker=first,
+                timestamp=timestamp,
+            )
             first = False
             await asyncio.sleep(self.ptime / 1000)
-        end = TelephoneEvent.for_digit(digit, end=True, duration=elapsed)
         for _ in range(3):
-            self._packet(self.telephone_event, end.to_bytes())
-        self._timestamp = (self._timestamp + total) & 0xFFFFFFFF
+            self._packet(self.telephone_event, end.to_bytes(), timestamp=timestamp)
 
     @property
     def _held(self) -> bool:
@@ -480,12 +489,19 @@ class RtpSession:
         return self.direction in ("recvonly", "inactive") or host == "0.0.0.0"
 
     def _packet(
-        self, payload_type: int, payload: bytes, *, marker: bool = False
+        self,
+        payload_type: int,
+        payload: bytes,
+        *,
+        marker: bool = False,
+        timestamp: int | None = None,
     ) -> RtpPacket:
         if self.remote is None:
             raise ValueError("remote RTP address is not known yet")
+        if timestamp is None:
+            timestamp = self._timestamp
         packet = RtpPacket(
-            payload_type, self._sequence, self._timestamp, self.ssrc, payload, marker
+            payload_type, self._sequence, timestamp, self.ssrc, payload, marker
         )
         data = packet.to_bytes()
         socket = self._socket

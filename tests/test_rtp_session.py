@@ -1,6 +1,7 @@
 import asyncio
 import math
 from array import array
+from itertools import pairwise
 
 import pytest
 
@@ -58,6 +59,38 @@ async def test_dtmf_round_trip() -> None:
         assert await a.receive_dtmf(timeout=1) == "5"
         assert await a.receive_dtmf(timeout=1) == "#"
         assert a._digits.empty()  # end packets were not counted again
+
+
+async def test_a_press_during_audio_keeps_one_timestamp() -> None:
+    a, b = await pair(ptime=10)
+    seen = []
+    a.on_packet = seen.append
+    async with a, b:
+        await asyncio.gather(b.play(bytes(160 * 8)), b.send_dtmf("5", duration=40))
+        assert await a.receive_dtmf(timeout=1) == "5"
+        assert a._digits.empty()
+        assert len({p.timestamp for p in seen if p.payload_type == 101}) == 1
+        audio = [p.timestamp for p in seen if p.payload_type == 0]
+        steps = [(y - x) % 2**32 for x, y in pairwise(audio)]
+        assert all(0 < step < 2**31 for step in steps)
+
+
+async def test_a_cancelled_press_does_not_swallow_the_next() -> None:
+    a, b = await pair(ptime=10)
+    async with a, b:
+        pressing = asyncio.create_task(b.send_dtmf("1", duration=500))
+        assert await a.receive_dtmf(timeout=1) == "1"
+        pressing.cancel()
+        await b.send_dtmf("2", duration=40)
+        assert await a.receive_dtmf(timeout=1) == "2"
+
+
+async def test_a_press_too_long_for_one_event_is_refused_before_sending() -> None:
+    a, b = await pair()
+    async with a, b:
+        with pytest.raises(ValueError, match="duration"):
+            await b.send_dtmf("1", duration=8192)
+        assert b.sent_packets == 0
 
 
 async def test_dtmf_packets_are_not_counted_as_lost() -> None:
