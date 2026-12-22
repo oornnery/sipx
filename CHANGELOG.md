@@ -4,6 +4,10 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev14`: a 2xx without a usable Contact, its own or that of its 1xx, is
+  ACKed and ended with BYE before `DialogError`; UDP responses go to the Via
+  `sent-by` port (or `maddr`) when it has no `rport`; `DigestServer` refuses
+  credentials made for another Request-URI.
 - `5.0.0.dev13`: the media session of a call follows a re-INVITE or UPDATE from
   either side: new address, codec and direction. `RtpSession` sends nothing
   while the peer holds the call (`recvonly`, `inactive` or `c=0.0.0.0`).

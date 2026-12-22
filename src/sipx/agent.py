@@ -725,7 +725,7 @@ class AsyncUserAgent(Calls, Uas, Routing):
             if tag not in exchange.acks:
                 # A second fork answered too: ACK it and end it.
                 exchange.acks[tag] = None
-                self.spawn(self._end_fork(exchange, response))
+                self.spawn(self._end_fork(exchange.tx.request, response))
             elif (ack := exchange.acks[tag]) is not None:
                 # Our ACK was lost: the 2xx is being retransmitted.
                 await self.transport.send(ack.to_bytes(), exchange.remote)

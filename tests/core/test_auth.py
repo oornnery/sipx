@@ -293,6 +293,38 @@ def test_server_round_trip() -> None:
     assert DigestChallenge.parse(stale.headers["WWW-Authenticate"]).stale
 
 
+@pytest.mark.parametrize(
+    ("uri", "accepted"),
+    [
+        ("sip:example.com", True),
+        ("SIP:EXAMPLE.com", True),  # equal as SIP URIs
+        ("sip:other.example.com", False),
+        ("not a uri", False),
+    ],
+)
+def test_server_checks_the_uri_of_the_credentials(uri: str, accepted: bool) -> None:
+    """Issue 28: a response made for another Request-URI is refused."""
+    server = DigestServer("r", lambda user, realm: "pw", secret=b"k" * 32)
+    challenge = server.challenge(now=5)
+    response = compute_response(
+        challenge,
+        method="REGISTER",
+        uri=uri,
+        username="alice",
+        password="pw",
+        cnonce="c",
+        nc=1,
+        qop="auth",
+    )
+    request = make_request(
+        Authorization=f'Digest username="alice", realm="r", nonce="{challenge.nonce}", '
+        f'uri="{uri}", response="{response}", algorithm=SHA-256, '
+        'qop=auth, nc=00000001, cnonce="c"'
+    )
+    assert request.uri.to_wire() == "sip:example.com"
+    assert server.verify(request, now=5) == ("alice" if accepted else None)
+
+
 def test_server_rejects_forged_nonce() -> None:
     server = DigestServer("r", lambda user, realm: "pw", secret=b"a" * 32)
     other = DigestServer("r", lambda user, realm: "pw", secret=b"b" * 32)

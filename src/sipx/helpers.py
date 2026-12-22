@@ -11,9 +11,9 @@ from typing import Any
 
 from sipx.core.errors import ParseError, TransportError
 from sipx.core.message import Request, Response
-from sipx.core.message.headers import Headers, parse_decimal
+from sipx.core.message.headers import Headers, Via, parse_decimal
 from sipx.core.transaction import ClientTransactionMachine, ServerTransactionMachine
-from sipx.transport import Address
+from sipx.transport import DEFAULT_PORT, Address, is_ip
 
 _SDP = "application/sdp"
 
@@ -46,6 +46,19 @@ def _seconds(value: str | None) -> int | None:
 
 def _host(host: str) -> str:
     return f"[{host}]" if ":" in host else host
+
+
+def _reply_address(via: Via, source: Address) -> Address:
+    """Where a response over UDP goes (RFC 3261 §18.2.2, RFC 3581 §4).
+
+    ``source`` stands for the sent-by host: they are the same, or the
+    response says so with ``received``.
+    """
+    maddr = (via.get_parameter("maddr") or "").strip("[]")
+    # shortcut: a maddr that is a name is ignored; resolve it when a peer needs it.
+    host = maddr if is_ip(maddr) else source[0]
+    port = source[1] if via.has_parameter("rport") else via.port or DEFAULT_PORT
+    return host, port
 
 
 def _with_received(response: Response, request: Request, source: Address) -> Response:
@@ -81,7 +94,8 @@ class _Exchange[T: (ClientTransactionMachine, ServerTransactionMachine)]:
     """One live client or server transaction and its timer task."""
 
     tx: T
-    remote: Address
+    remote: Address  # where its messages go
+    source: Address = ("", 0)  # server only: where the request came from
     inbox: asyncio.Queue[Response | None] = field(default_factory=asyncio.Queue)
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     finished: bool = False  # the UAC already has its final response

@@ -38,7 +38,7 @@ from sipx.core.ext import timer as session_timer
 from sipx.core.ext.prack import make_prack
 from sipx.core.message import Request, Response
 from sipx.core.message.headers import CSeq, HeaderInput, Headers
-from sipx.core.message.uri import URI
+from sipx.core.message.uri import URI, NameAddress
 from sipx.core.sdp import (
     Direction,
     answer_update,
@@ -134,10 +134,14 @@ class Calls:
         self._forget_early(request.call_id)
         if response.is_success and response.request is not None:
             dialog = early
-            if dialog is None:
-                dialog = Dialog.from_uac(response.request, response)
-            else:
-                dialog.receive_response(response)
+            try:
+                if dialog is None:
+                    dialog = Dialog.from_uac(response.request, response)
+                else:
+                    dialog.receive_response(response)
+            except DialogError:  # no usable Contact: the call cannot go on
+                await self._end_fork(response.request, response, early)
+                raise
             self.dialogs[dialog.id] = dialog
             if _is_sdp(request):
                 self._sdp[dialog.id] = request.body
@@ -484,7 +488,7 @@ class Calls:
                 continue
             exchange.finished = True
             if response.is_success:
-                await self._end_fork(exchange, response)
+                await self._end_fork(exchange.tx.request, response)
             return
 
     def _give_up(
@@ -512,26 +516,36 @@ class Calls:
         self._give_up(exchange, cancel=True)
         response = await self._final(exchange, provisionals)
         if response.is_success:
-            self.spawn(self._end_fork(exchange, response))
+            self.spawn(self._end_fork(exchange.tx.request, response))
             raise SipTimeoutError("answered after the timeout")
         return response
 
     async def _end_fork(
         self: AsyncUserAgent,
-        exchange: _Exchange[ClientTransactionMachine],
+        request: Request,
         response: Response,
+        early: Dialog | None = None,
     ) -> None:
         """ACK a 2xx no call is kept for, then BYE it (RFC 3261 §13.2.2.4).
 
-        A re-INVITE's 2xx only gets the ACK: its call goes on.
+        A re-INVITE's 2xx only gets the ACK: its call goes on. Without one
+        usable Contact both go to the Request-URI of the INVITE. ``early`` is
+        the dialog its 1xx made, whose PRACKs took CSeq numbers.
         """
-        request = exchange.tx.request
         response.request = request
         with contextlib.suppress(SipError):
             if request.to_tag is not None:
                 await self._ack(response)
                 return
-            dialog = Dialog.from_uac(request, response)
+            try:
+                dialog = Dialog.from_uac(request, response)
+            except DialogError:
+                headers = Headers(response.headers)
+                headers.replace("Contact", NameAddress(uri=request.uri).to_wire())
+                status, reason = response.status_code, response.reason
+                dialog = Dialog.from_uac(request, Response(status, reason, headers))
+            if early is not None:
+                dialog.local_cseq = early.local_cseq
             self.dialogs[dialog.id] = dialog
             await self._ack(response)
             await self._bye(dialog)

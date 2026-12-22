@@ -50,10 +50,18 @@ from sipx.core.message import (
     option_tags,
     parse_message,
 )
+from sipx.core.message.headers import Via
 from sipx.core.message.uri import NameAddress
 from sipx.core.sdp import answer_update, parse_sdp
 from sipx.core.transaction import ServerTransactionMachine, client_key, server_key
-from sipx.helpers import _SDP, _encode, _Exchange, _is_sdp, _with_received
+from sipx.helpers import (
+    _SDP,
+    _encode,
+    _Exchange,
+    _is_sdp,
+    _reply_address,
+    _with_received,
+)
 from sipx.managed import IncomingRefer
 from sipx.transport import Address, Packet
 
@@ -134,7 +142,7 @@ class Uas:
             option_tags(request, "Supported") | option_tags(request, "Require")
         )
         if not (reliable and offered):
-            response = _with_received(response, request, exchange.remote)
+            response = _with_received(response, request, exchange.source)
             await self._emit("outgoing_response", response)
             await self._perform(exchange, exchange.tx.respond(response, loop.time()))
             return None
@@ -149,7 +157,7 @@ class Uas:
         # The PRACK is sent inside the early dialog the 1xx creates.
         early = Dialog.from_uas(request, response)
         self.dialogs.setdefault(early.id, early)
-        response = _with_received(response, request, exchange.remote)
+        response = _with_received(response, request, exchange.source)
         key = (request.call_id, rseq, request.cseq.number)
         acked = self._unacked[key] = loop.create_future()
         await self._emit("outgoing_response", response)
@@ -188,12 +196,19 @@ class Uas:
         except ParseError as error:
             answer = bad_request(packet.data, error, limits=limits)
             if answer is not None:  # 400 (or 513) straight back, no transaction
-                self.spawn(self.transport.send(answer.to_bytes(), packet.remote))
+                remote = packet.remote
+                with contextlib.suppress(ParseError):  # the Via may be what is bad
+                    remote = self._reply_to(answer.via, packet.remote)
+                self.spawn(self.transport.send(answer.to_bytes(), remote))
             return
         if isinstance(message, Response):
             self._on_response(message)
         else:
             self._on_request(message, packet.remote)
+
+    def _reply_to(self: AsyncUserAgent, via: Via, source: Address) -> Address:
+        """Where the response to a request with top ``via`` goes (§18.2.2)."""
+        return source if self.transport.reliable else _reply_address(via, source)
 
     def _on_response(self: AsyncUserAgent, response: Response) -> None:
         exchange = self._client_exchanges.get(client_key(response))
@@ -221,6 +236,7 @@ class Uas:
             now = asyncio.get_running_loop().time()
             self.spawn(self._perform(exchange, exchange.tx.receive(request, now)))
             return
+        remote = self._reply_to(request.via, source)
         # The CANCEL of an INVITE we hold makes room: it is never refused.
         cancels = request.method == "CANCEL" and self._cancelled(key) is not None
         full = (
@@ -236,12 +252,13 @@ class Uas:
                 headers=[("Retry-After", _BUSY_RETRY_AFTER)],
             )
             busy = _with_received(busy, request, source)
-            self.spawn(self.transport.send(busy.to_bytes(), source))
+            self.spawn(self.transport.send(busy.to_bytes(), remote))
             return
         tx = ServerTransactionMachine(
             request, reliable=self.transport.reliable, **self._rfc_timers()
         )
-        exchange = self._server_exchanges[key] = _Exchange(tx, source)
+        exchange = _Exchange(tx, remote, source)
+        self._server_exchanges[key] = exchange
         self.spawn(self._serve(request, key, exchange))
 
     def _cancelled(
@@ -314,7 +331,7 @@ class Uas:
         """Send the handler's final ``response`` and return it as sent."""
         loop = asyncio.get_running_loop()
         tx = exchange.tx
-        response = _with_received(response, request, exchange.remote)
+        response = _with_received(response, request, exchange.source)
         if request.method == "INVITE":
             self._uas_rseq.pop(request.call_id, None)
             if response.is_success:

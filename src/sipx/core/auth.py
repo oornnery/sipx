@@ -52,6 +52,7 @@ from secrets import token_bytes, token_hex
 from sipx.core.errors import AuthError, ParseError
 from sipx.core.message import Request, Response, new_branch
 from sipx.core.message.headers import CSeq, Headers, Via, canonical_name, is_token
+from sipx.core.message.uri import URI
 
 _HASHES = {
     "MD5": "md5",
@@ -454,6 +455,14 @@ class DigestCredentials:
         )
 
 
+def _names(text: str, uri: URI) -> bool:
+    """Whether a ``uri`` parameter names the Request-URI (RFC 7616 §3.4.6)."""
+    try:
+        return URI.parse(text) == uri
+    except ParseError:
+        return text == uri.to_wire()
+
+
 type PasswordLookup = Callable[[str, str], str | None]
 """``lookup(username, realm)`` returns the password, or ``None`` if unknown."""
 
@@ -503,7 +512,9 @@ class DigestServer:
 
         Returns the authenticated username, or ``None`` when the request has
         no valid credentials for this realm. Use :meth:`challenge_response`
-        to build the 401/407 to send back in that case.
+        to build the 401/407 to send back in that case. The credentials must
+        be for this Request-URI, so a proxy that rewrites it on the way
+        makes them invalid.
         """
         name = "Proxy-Authorization" if proxy else "Authorization"
         for value in request.headers.get_all(name):
@@ -534,7 +545,9 @@ class DigestServer:
                 nc=credentials.nc,
                 qop=credentials.qop,
             )
-            if _equal(expected, credentials.response):
+            if _equal(expected, credentials.response) and _names(
+                credentials.uri, request.uri
+            ):
                 return credentials.username
         return None
 
