@@ -161,6 +161,9 @@ class Calls:
                     self._end_dialog(dialog, "error", "the ACK could not be sent")
                     error.report = _failed(error, started, response)
                     raise
+                except BaseException:  # a hook raised: nobody gets this call
+                    self.spawn(self._end_fork(response.request, response, dialog))
+                    raise
             self._timer_from_response(dialog, response)
         return response
 
@@ -262,8 +265,10 @@ class Calls:
         exchange = self._client_exchanges.get(client_key(response))
         if exchange is not None:
             exchange.acks[response.to_tag] = request
-        await self._emit("request", request)
-        await self.transport.send(request.to_bytes(), remote)
+        try:
+            await self._emit("request", request)
+        finally:  # a hook that raises must not leave the callee without it
+            await self.transport.send(request.to_bytes(), remote)
 
     async def _bye(
         self: AsyncUserAgent,
@@ -580,9 +585,11 @@ class Calls:
             if early is not None:
                 dialog.local_cseq = early.local_cseq
             self.dialogs[dialog.id] = dialog
-            with contextlib.suppress(TransportError):  # the BYE ends the dialog
-                await self._ack(response)
-            await self._bye(dialog)
+            try:
+                with contextlib.suppress(TransportError):  # the BYE ends the dialog
+                    await self._ack(response)
+            finally:
+                await self._bye(dialog)
 
     async def _cancel_quietly(
         self: AsyncUserAgent, exchange: _Exchange[ClientTransactionMachine]
@@ -683,7 +690,8 @@ class Calls:
                     return
                 self._early[dialog_id] = dialog
             else:
-                dialog.receive_response(response)
+                with contextlib.suppress(DialogError):  # it keeps its last target
+                    dialog.receive_response(response)
         if self._rseq.accept(response):
             self.spawn(self._prack(make_prack(dialog, response)))
 

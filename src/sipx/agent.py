@@ -646,14 +646,13 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
             except TimeoutError:
                 if invite and provisionals:  # Timer C
                     return await self._cancel_ringing(exchange, provisionals)
-                if invite:
-                    self.spawn(self._abandon(exchange, ringing=False))
                 raise SipTimeoutError(
                     "no final response" if provisionals else "no response"
                 ) from None
-        except asyncio.CancelledError:
-            # The caller gave up: stop the phone ringing (§9.1).
-            if invite and not exchange.finished:
+        except BaseException:
+            # Nobody waits for the INVITE any more: stop the phone ringing (§9.1).
+            over = exchange.finished or tx.terminated or self.is_closed
+            if invite and not over:
                 self.spawn(self._abandon(exchange, ringing=bool(provisionals)))
             raise
         finally:
@@ -694,7 +693,12 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
                 continue
             response.history = provisionals
             exchange.finished = True
-            await self._emit("response", response)
+            try:
+                await self._emit("response", response)
+            except BaseException:  # the caller never sees the 2xx: end its call
+                if request.method == "INVITE" and response.is_success:
+                    self.spawn(self._end_fork(request, response))
+                raise
             return response
 
     async def _run_timers(
