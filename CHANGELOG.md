@@ -4,6 +4,11 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev7`: media. `sipx.core.rtp` (RTP packets, jitter buffer, receive
+  statistics, RTCP SR/RR/SDES/BYE), `sipx.core.codec` (G.711), `sipx.core.dtmf`
+  (RFC 4733) and `sipx.core.media`, sans-I/O; `sipx.rtp.RtpSession` sends and
+  receives PCM frames and DTMF, and `configure()` moves it to a re-negotiated
+  address, payload type and direction. No SRTP, ICE, STUN or Opus.
 - `5.0.0.dev6`: `sipx.transport`: UDP and TCP over asyncio (RFC 3261 §18),
   with `create_transport(name)` in place of the plugin registry. Names resolve
   with `getaddrinfo`. No TLS, WebSocket, STUN or DNS SRV.

@@ -9,7 +9,6 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 - [ ] #13 agent: settings, send, receive, REGISTER
 - [ ] #25 bug: CSeq out of step after a Digest retry inside a dialog
 - [ ] #28 bug: smaller protocol gaps in the agent
-- [ ] #16 media: RTP, RTCP, G.711, DTMF
 - [ ] #14 agent: calls
 - [ ] #23 bug: an answer to a re-INVITE ignores the offer
 - [ ] #26 bug: a timed-out call keeps retransmitting the INVITE
@@ -23,6 +22,7 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Done
 
+- [x] #16 media: RTP, RTCP, G.711, DTMF (5.0.0.dev7)
 - [x] #12 transport: UDP and TCP (5.0.0.dev6)
 - [x] #10 core: Digest auth, #27 (5.0.0.dev4)
 - [x] #11 core: transactions and dialog (5.0.0.dev3)
