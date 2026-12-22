@@ -85,6 +85,7 @@ class Registration:
         self._pinger: asyncio.Task[object] | None = None
         self._template = request
         self._cseq = request.cseq.number - 1
+        self._lock = asyncio.Lock()
         self.requested = expires
         self.response: Response | None = None
         self.expires: int | None = None
@@ -135,13 +136,14 @@ class Registration:
                 await self._ua.transport.send(PING, remote)
 
     async def _register(self, expires: int) -> Response:
-        response = await self._send(expires)
-        minimum = _seconds(response.headers.get("Min-Expires"))
-        if response.status_code == 423 and minimum is not None:
-            self.requested = minimum
-            response = await self._send(self.requested)
-        self.response = response
-        return response
+        async with self._lock:
+            response = await self._send(expires)
+            minimum = _seconds(response.headers.get("Min-Expires"))
+            if response.status_code == 423 and minimum is not None:
+                self.requested = minimum
+                response = await self._send(self.requested)
+            self.response = response
+            return response
 
     async def _send(self, expires: int) -> Response:
         headers = Headers(self._template.headers)
@@ -188,15 +190,18 @@ class Registration:
         """Stop refreshing and remove the binding (``Expires: 0``)."""
         if self._task is None:
             return
-        for task in (self._task, self._pinger):
-            if task is not None:
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
-        self._task = self._pinger = None
-        self._ua._service_route = ()
-        with contextlib.suppress(SipError):
-            await self._send(0)
+        # A REGISTER in flight finishes first: cut short, the next one would
+        # repeat its CSeq and be dropped as a merged request (§8.2.2.2).
+        async with self._lock:
+            tasks, self._task, self._pinger = (self._task, self._pinger), None, None
+            for task in tasks:
+                if task is not None:
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await task
+            self._ua._service_route = ()
+            with contextlib.suppress(SipError):
+                await self._send(0)
 
     async def __aenter__(self) -> Self:
         return self

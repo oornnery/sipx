@@ -68,6 +68,30 @@ async def test_registration_refresh_423_and_unregister(monkeypatch) -> None:
     assert numbers == sorted(set(numbers))
 
 
+async def test_close_during_a_refresh_still_unregisters(monkeypatch) -> None:
+    monkeypatch.setattr("sipx.managed.refresh_delay", lambda expires: 0.01)
+    seen: list[str] = []
+    refreshing = asyncio.Event()
+    async with (
+        AsyncUserAgent(**settings()) as server,
+        AsyncUserAgent(**settings()) as ua,
+    ):
+
+        @server.on("REGISTER")
+        async def on_register(request: Request) -> int:
+            seen.append(request.headers["Expires"])
+            if len(seen) == 2:  # the refresh: answer it slowly
+                refreshing.set()
+                await asyncio.sleep(0.1)
+            return 200
+
+        registration = await ua.register(address(server), expires=60)
+        await refreshing.wait()
+        await registration.close()
+
+    assert seen[-1] == "0"
+
+
 async def test_registration_reports_a_failed_refresh(monkeypatch) -> None:
     monkeypatch.setattr("sipx.managed.refresh_delay", lambda expires: 0.05)
     monkeypatch.setattr("sipx.managed.RETRY_DELAY", 0.05)

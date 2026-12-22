@@ -7,6 +7,7 @@ import contextlib
 import errno
 import socket
 import struct
+import sys
 from typing import Self
 
 from sipx.core.errors import TransportError
@@ -135,12 +136,13 @@ class UDPTransport(Transport):
             return
         # An error reported by a receive: with IP_RECVERR the kernel keeps
         # one queue entry per ICMP error, naming the original destination.
-        errqueue = getattr(socket, "MSG_ERRQUEUE", None)
-        if errqueue is None:
+        if sys.platform != "linux":
             return  # only Linux has the error queue
         while self._socket is not None:
             try:
-                _, ancillary, _, remote = self._socket.recvmsg(1, 512, errqueue)
+                _, ancillary, _, remote = self._socket.recvmsg(
+                    1, 512, socket.MSG_ERRQUEUE
+                )
             except OSError:
                 return  # queue empty
             for _, _, data in ancillary:

@@ -241,7 +241,7 @@ wheels = [
 
 [[package]]
 name = "sipx"
-version = "5.0.0.dev25"
+version = "5.0.0.dev26"
 source = { editable = "." }
 
 [package.dev-dependencies]

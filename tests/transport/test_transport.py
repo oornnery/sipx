@@ -148,7 +148,7 @@ async def test_udp_send_failure_raises() -> None:
             await transport.send(b"OPTIONS", ("192.0.2.1", 5060))
 
 
-@pytest.mark.skipif(not hasattr(socket, "MSG_ERRQUEUE"), reason="Linux error queue")
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux error queue")
 async def test_udp_icmp_unreachable_is_reported() -> None:
     closed = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     closed.bind(("127.0.0.1", 0))

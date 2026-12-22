@@ -38,6 +38,8 @@ The changes below are relative to 4.0.0.
 
 ### By development version
 
+- `5.0.0.dev26`: `Registration.close()` during a refresh waits for it, so
+  the binding is always removed.
 - `5.0.0.dev25`: on Windows a UDP send error no longer breaks the transport
   (there is no error queue to read there).
 - `5.0.0.dev24`: README, migration guide and RFC table rewritten for v5;
