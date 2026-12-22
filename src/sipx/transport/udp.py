@@ -110,7 +110,8 @@ class UDPTransport(Transport):
         if len(data) > self.limits.max_datagram_bytes:
             raise TransportError("message is too large for a UDP datagram")
         # asyncio reports a failed sendto() through error_received() instead
-        # of raising, synchronously when the socket write itself fails.
+        # of raising, synchronously when the socket write itself fails (on
+        # Windows' proactor loop only later, so nothing is raised there).
         self._send_error = None
         self._sending = True
         try:
@@ -134,13 +135,14 @@ class UDPTransport(Transport):
             return
         # An error reported by a receive: with IP_RECVERR the kernel keeps
         # one queue entry per ICMP error, naming the original destination.
+        errqueue = getattr(socket, "MSG_ERRQUEUE", None)
+        if errqueue is None:
+            return  # only Linux has the error queue
         while self._socket is not None:
             try:
-                _, ancillary, _, remote = self._socket.recvmsg(
-                    1, 512, socket.MSG_ERRQUEUE
-                )
+                _, ancillary, _, remote = self._socket.recvmsg(1, 512, errqueue)
             except OSError:
-                return  # queue empty, or not Linux
+                return  # queue empty
             for _, _, data in ancillary:
                 # struct sock_extended_err starts with the errno (ee_errno);
                 # other entries (path MTU, for one) are not delivery failures.

@@ -1,5 +1,6 @@
 import asyncio
 import socket
+import sys
 import time
 
 import pytest
@@ -135,6 +136,10 @@ def test_connect_timeout_must_be_positive() -> None:
         TCPTransport(connect_timeout=0)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the proactor loop reports a failed sendto() after send() returned",
+)
 async def test_udp_send_failure_raises() -> None:
     # A socket bound to loopback cannot send off-host: the kernel refuses the
     # write (EINVAL), which asyncio reports to error_received, not sendto().
@@ -143,7 +148,7 @@ async def test_udp_send_failure_raises() -> None:
             await transport.send(b"OPTIONS", ("192.0.2.1", 5060))
 
 
-@pytest.mark.skipif(not hasattr(socket, "IP_RECVERR"), reason="Linux IP_RECVERR")
+@pytest.mark.skipif(not hasattr(socket, "MSG_ERRQUEUE"), reason="Linux error queue")
 async def test_udp_icmp_unreachable_is_reported() -> None:
     closed = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     closed.bind(("127.0.0.1", 0))

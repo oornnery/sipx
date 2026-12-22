@@ -38,6 +38,8 @@ The changes below are relative to 4.0.0.
 
 ### By development version
 
+- `5.0.0.dev25`: on Windows a UDP send error no longer breaks the transport
+  (there is no error queue to read there).
 - `5.0.0.dev24`: README, migration guide and RFC table rewritten for v5;
   `SPEC.md`, `DESIGN.md` and `FORMAT.md`, which described 4.0.0, removed; new
   `lint`, `test` and `publish` workflows.

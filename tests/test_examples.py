@@ -32,7 +32,9 @@ def run(monkeypatch):
 @contextlib.asynccontextmanager
 async def peer():
     """An agent that answers what the examples send."""
-    async with AsyncUserAgent(local_address=("127.0.0.1", 0)) as ua:
+    # Bound to every address: its NOTIFY goes to the example's Contact, which
+    # is not on loopback, and Windows sends nothing off-loopback from 127.0.0.1.
+    async with AsyncUserAgent(local_address=("0.0.0.0", 0)) as ua:
 
         @ua.on("MESSAGE")
         async def message(request: Request) -> int:
@@ -62,8 +64,7 @@ async def peer():
                 active.on_refer(transferred)
                 await active.wait()
 
-        host, port = ua.transport.local_address
-        yield f"sip:bob@{host}:{port}"
+        yield f"sip:bob@127.0.0.1:{ua.transport.local_address[1]}"
 
 
 async def test_loopback(run, capsys) -> None:
