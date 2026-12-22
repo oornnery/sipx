@@ -199,6 +199,7 @@ class RtpSession:
         self.parse_errors = 0
         self._sequence = secrets.randbits(16)
         self._timestamp = secrets.randbits(32)
+        self._audio_end: float | None = None  # when the media sent so far ends
         self._buffer = JitterBuffer(jitter_depth)
         self._dtmf = DtmfReceiver()
         self._digits: asyncio.Queue[str] = asyncio.Queue(maxsize=64)
@@ -379,6 +380,7 @@ class RtpSession:
         if self._transport is None or self._transport.is_closing():
             return
         self._arrived.set()  # wake receive_audio() so it sees the close
+        self._digits.shutdown()  # and receive_dtmf(), after the digits queued
         if self._reporter is not None:
             self._reporter.cancel()
             self._send_rtcp(Bye((self.ssrc,)))
@@ -428,8 +430,14 @@ class RtpSession:
             RuntimeError: the session is not open, or was closed.
         """
         packet = self._packet(payload_type, payload, marker=marker)
-        self._timestamp = (self._timestamp + advance) & 0xFFFFFFFF
+        if advance:
+            self._advance(advance)
         return packet
+
+    def _advance(self, units: int) -> None:
+        """Move the timestamp past ``units`` of media that start now."""
+        self._timestamp = (self._timestamp + units) & 0xFFFFFFFF
+        self._audio_end = time.monotonic() + units / self.sample_rate
 
     async def play(self, pcm: bytes) -> None:
         """Send ``pcm`` in ``ptime`` packets at real-time pace.
@@ -438,6 +446,13 @@ class RtpSession:
         """
         size = self.samples_per_packet * 2
         loop = asyncio.get_running_loop()
+        # The clock ran on while nothing was sent (RFC 3550 §5.1). Less than a
+        # packet of lateness is scheduling, not silence.
+        silence = 0.0 if self._audio_end is None else time.monotonic() - self._audio_end
+        if silence >= self.ptime / 1000:
+            skipped = int(silence * self.sample_rate)
+            self._timestamp = (self._timestamp + skipped) & 0xFFFFFFFF
+            self._audio_end = time.monotonic()  # counted, even if nothing is sent
         deadline = loop.time()
         for start in range(0, len(pcm), size):
             chunk = pcm[start : start + size]
@@ -465,7 +480,7 @@ class RtpSession:
         end = TelephoneEvent.for_digit(digit, end=True, duration=total)
         # Audio sent while the key is down must not share or move this (§2.5.1.2).
         timestamp = self._timestamp
-        self._timestamp = (timestamp + total) & 0xFFFFFFFF
+        self._advance(total)
         elapsed, first = 0, True
         while elapsed < total:
             elapsed = min(elapsed + step, total)
@@ -608,9 +623,13 @@ class RtpSession:
 
         Raises:
             SipTimeoutError: no digit within ``timeout`` seconds.
+            TransportError: the session is closed.
         """
         async with _deadline(timeout, "no DTMF received"):
-            return await self._digits.get()
+            try:
+                return await self._digits.get()
+            except asyncio.QueueShutDown:
+                raise TransportError("the RTP session is closed") from None
 
     def _datagram(self, data: bytes, source: Address) -> None:
         if len(data) > 1 and 192 <= data[1] <= 223:  # RTCP type (RFC 5761 §4)
@@ -707,7 +726,8 @@ class RtpSession:
                         if block.lsr:
                             # RFC 3550 §6.4.1: A - LSR - DLSR, in 1/65536 s.
                             delay = (arrival - block.lsr - block.dlsr) & 0xFFFFFFFF
-                            self.round_trip = delay / 65536
+                            # A peer may overstate its delay: below zero is zero.
+                            self.round_trip = (delay if delay < 2**31 else 0) / 65536
 
 
 def _bind_pair(

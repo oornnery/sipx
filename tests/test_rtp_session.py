@@ -1,5 +1,6 @@
 import asyncio
 import math
+import time
 from array import array
 from itertools import pairwise
 
@@ -8,6 +9,13 @@ import pytest
 from sipx.core.codec import create_codec
 from sipx.core.errors import SipTimeoutError, TransportError
 from sipx.core.media import peak
+from sipx.core.rtp.rtcp import (
+    ReceiverReport,
+    ReportBlock,
+    build_rtcp,
+    compact_ntp,
+    ntp_timestamp,
+)
 from sipx.core.sdp import Codec, NegotiatedAudio
 from sipx.rtp import RtpSession
 
@@ -310,6 +318,42 @@ async def test_raw_echo_reflects_packets_untouched() -> None:
         assert {p.ssrc for p in back} == {callee.ssrc}
     await asyncio.wait_for(echo, 1)
     assert callee.on_packet is None  # restored
+
+
+async def test_the_timestamp_runs_on_between_two_play_calls() -> None:
+    a, b = await pair(ptime=20)
+    seen = []
+    a.on_packet = seen.append
+    async with a, b:
+        await b.play(bytes(320 * 2))
+        await b.play(bytes(320))  # at once: no silence to account for
+        await asyncio.sleep(0.2)
+        await b.play(bytes(320 * 2))
+        for _ in range(5):
+            await a.receive_audio(timeout=1)
+    steps = [(y.timestamp - x.timestamp) % 2**32 for x, y in pairwise(seen)]
+    assert [steps[0], steps[1], steps[3]] == [160, 160, 160]
+    assert 1600 <= steps[2] < 3200  # 200 ms of silence on top of the packet
+    assert not any(p.marker for p in seen)
+
+
+async def test_receive_dtmf_raises_once_closed() -> None:
+    rtp = await RtpSession(("127.0.0.1", 0)).open()
+    waiting = asyncio.create_task(rtp.receive_dtmf())
+    await asyncio.sleep(0)
+    await rtp.close()
+    with pytest.raises(TransportError):
+        await asyncio.wait_for(waiting, 1)
+
+
+async def test_an_overstated_delay_is_no_round_trip_at_all() -> None:
+    async with RtpSession(("127.0.0.1", 0)) as rtp:
+        now = compact_ntp(ntp_timestamp(time.time()))
+        # The peer says it held our report for a minute, 0 s after we sent it.
+        block = ReportBlock(rtp.ssrc, 0, 0, 0, 0, now, 60 * 65536)
+        report = build_rtcp((ReceiverReport(1, (block,)),))
+        rtp._rtcp_datagram(report, ("127.0.0.1", 9))
+        assert rtp.round_trip == 0
 
 
 async def test_session_binds_on_open_only() -> None:
