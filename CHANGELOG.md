@@ -4,6 +4,9 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev16`: session timers are off unless `session_expires` is set or the
+  peer requires them; `progress()` is reliable only with `reliable=True` or
+  `Require: 100rel`; a missing PRACK fails after 64*T1, not twice that.
 - `5.0.0.dev15`: strict routers are followed; an UPDATE gets 500 while another
   offer is being answered; a 2xx is retransmitted over TCP too; every final
   response has a To tag; a URI with another `;transport=` raises `TransportError`.

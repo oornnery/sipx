@@ -126,7 +126,7 @@ async def test_early_media_in_a_reliable_183() -> None:
 
         @callee.on_call
         async def incoming(call: IncomingCall) -> None:
-            pracks.append(await call.progress(ANSWER))
+            pracks.append(await call.progress(ANSWER, reliable=True))
             await call.answer(ANSWER)
 
         call = await caller.call(uri, OFFER)

@@ -37,7 +37,7 @@ from sipx.core.errors import (
 )
 from sipx.core.ext import timer as session_timer
 from sipx.core.ext.prack import make_prack
-from sipx.core.message import Request, Response
+from sipx.core.message import Request, Response, option_tags
 from sipx.core.message.headers import CSeq, HeaderInput, Headers
 from sipx.core.message.uri import URI, NameAddress
 from sipx.core.sdp import (
@@ -90,7 +90,8 @@ class Calls:
         The INVITE advertises ``Supported: 100rel``; reliable provisional
         responses are acknowledged with PRACK as they arrive (RFC 3262).
         With ``settings.session_expires`` it also proposes a session timer
-        (RFC 4028), retried once with the peer's ``Min-SE`` after a 422.
+        (RFC 4028). A 422 is retried once with the peer's ``Min-SE``, with
+        or without that setting.
         A 2xx creates a dialog in :attr:`dialogs` and, unless ``ack=False``,
         is acknowledged at once. With ``ack=False`` call :meth:`_ack` yourself,
         for example to send an SDP answer in the ACK. If nobody answers
@@ -102,15 +103,16 @@ class Calls:
         encoded = _encode(body)
         if encoded and "Content-Type" not in fields:
             fields.add("Content-Type", content_type)
+        interval = self.settings.session_expires
+        if interval is not None and "Session-Expires" not in fields:
+            fields.add("Session-Expires", str(max(interval, self.settings.min_se)))
         if "Supported" not in fields:
-            fields.add("Supported", ", ".join(self._supported()))
+            timed = "Session-Expires" in fields  # RFC 4028 §7.1 wants the tag
+            fields.add("Supported", ", ".join(self._supported(timer=timed)))
         if "Allow" not in fields:
             fields.add("Allow", self._allow())
         if self.settings.info_packages and "Recv-Info" not in fields:
             fields.add("Recv-Info", ", ".join(sorted(self.settings.info_packages)))
-        interval = self.settings.session_expires
-        if interval is not None and "Session-Expires" not in fields:
-            fields.add("Session-Expires", str(max(interval, self.settings.min_se)))
         request = self.build_request("INVITE", uri, headers=fields, body=encoded)
         try:
             response = await self.send(
@@ -123,6 +125,8 @@ class Calls:
                 fields.replace("CSeq", str(CSeq(sent.cseq.number + 1, "INVITE")))
                 fields.replace("Session-Expires", str(minimum))
                 fields.replace("Min-SE", str(minimum))
+                if not session_timer.supports_timer(request):
+                    fields.add("Supported", session_timer.OPTION_TAG)
                 request = Request("INVITE", request.uri, fields, request.body)
                 response = await self.send(
                     request, timeout=timeout or self.settings.invite_timeout
@@ -380,7 +384,9 @@ class Calls:
             if running is not None and "Session-Expires" not in fields:
                 refresher = "uac" if running.refresh else "uas"
                 fields.add("Session-Expires", f"{running.delta};refresher={refresher}")
-                fields.replace("Supported", ", ".join(self._supported()))
+                fields.replace("Supported", ", ".join(self._supported(timer=True)))
+            elif "Supported" not in fields:
+                fields.add("Supported", ", ".join(self._supported()))
             request = dialog.create_request(method, headers=fields, body=encoded)
             self._offering.add(dialog.id)
             try:
@@ -567,7 +573,12 @@ class Calls:
     ) -> None:
         """Run the timer a 2xx to our INVITE, re-INVITE or UPDATE fixed."""
         granted = session_timer.SessionExpires.of(response)
-        if granted is None or self.settings.session_expires is None:
+        asked = (
+            self.settings.session_expires is not None
+            or session_timer.OPTION_TAG in option_tags(response)  # Require
+            or (response.request and "Session-Expires" in response.request.headers)
+        )
+        if granted is None or not asked:
             self._stop_timer(dialog.id)  # a 2xx without one turns it off (§7.2)
             return
         update = _allows(response, "UPDATE")
@@ -577,13 +588,17 @@ class Calls:
         self: AsyncUserAgent, request: Request, response: Response, dialog: Dialog
     ) -> None:
         """Put the session timer in our 2xx to an INVITE or UPDATE and run it."""
-        if self.settings.session_expires is None:
+        if not self._times(request, dialog.id):
             return
+        wanted = self.settings.session_expires
         granted = session_timer.SessionExpires.of(response)
         if granted is None:
+            if wanted is None and session_timer.SessionExpires.of(request) is None:
+                self._stop_timer(dialog.id)  # nothing proposed, nothing to run
+                return
             decided = session_timer.negotiate(
                 request,
-                wanted=self.settings.session_expires,
+                wanted=wanted or self.settings.min_se,
                 minimum=self.settings.min_se,
             )
             if isinstance(decided, int):

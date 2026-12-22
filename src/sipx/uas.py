@@ -29,7 +29,7 @@ import random
 import secrets
 from typing import TYPE_CHECKING
 
-from sipx.core.dialog import Dialog, dialog_id_of
+from sipx.core.dialog import Dialog, DialogId, dialog_id_of
 from sipx.core.dtmf import parse_dtmf_info
 from sipx.core.errors import (
     DialogError,
@@ -117,10 +117,11 @@ class Uas:
         ``to_tag`` the final response will use. Call it from the INVITE
         handler before returning the final response (RFC 3261 §13.3.1.1).
 
-        With ``reliable=True``, and when the INVITE offered ``100rel``
-        (``Supported`` or ``Require``), the response gets ``Require:
-        100rel`` and an ``RSeq``, is retransmitted from T1 doubling until
-        its PRACK arrives, and the PRACK request is returned (RFC 3262 §3).
+        With ``reliable=True`` and an INVITE that offered ``100rel``
+        (``Supported``), or whatever ``reliable`` says when the INVITE has
+        ``Require: 100rel``, the response gets ``Require: 100rel`` and an
+        ``RSeq``, is retransmitted from T1 doubling until its PRACK
+        arrives, and the PRACK request is returned (RFC 3262 §3).
         Otherwise it is sent once and ``None`` is returned.
 
         Raises:
@@ -138,10 +139,9 @@ class Uas:
         ):
             raise TransactionError("no pending INVITE for that request")
         loop = asyncio.get_running_loop()
-        offered = OPTION_TAG in (
-            option_tags(request, "Supported") | option_tags(request, "Require")
-        )
-        if not (reliable and offered):
+        required = OPTION_TAG in option_tags(request, "Require")
+        offered = reliable and OPTION_TAG in option_tags(request, "Supported")
+        if not (required or offered):
             response = _with_received(response, request, exchange.source)
             await self._emit("outgoing_response", response)
             await self._perform(exchange, exchange.tx.respond(response, loop.time()))
@@ -162,17 +162,17 @@ class Uas:
         acked = self._unacked[key] = loop.create_future()
         await self._emit("outgoing_response", response)
         await self._perform(exchange, exchange.tx.respond(response, loop.time()))
-        interval = waited = self.settings.t1
+        interval = self.settings.t1
         try:
-            while True:
-                try:
-                    return await asyncio.wait_for(asyncio.shield(acked), interval)
-                except TimeoutError:
-                    if waited >= 64 * self.settings.t1:
-                        raise SipTimeoutError("no PRACK for the provisional") from None
-                    await self.transport.send(response.to_bytes(), exchange.remote)
-                    interval *= 2
-                    waited += interval
+            async with asyncio.timeout(64 * self.settings.t1):
+                while True:
+                    try:
+                        return await asyncio.wait_for(asyncio.shield(acked), interval)
+                    except TimeoutError:
+                        await self.transport.send(response.to_bytes(), exchange.remote)
+                        interval *= 2
+        except TimeoutError:
+            raise SipTimeoutError("no PRACK for the provisional") from None
         finally:
             self._unacked.pop(key, None)
 
@@ -409,7 +409,7 @@ class Uas:
             for tag in (t.strip() for t in value.split(","))
             if tag
             and tag.lower() not in self.settings.supported
-            and tag.lower() not in self._supported()
+            and tag.lower() not in self._supported(timer=True)
         ]
         if unsupported:
             to_tag = None if dialog else new_tag()
@@ -553,11 +553,11 @@ class Uas:
         """``422`` for an INVITE or UPDATE whose session interval is too short."""
         if request.method not in ("INVITE", "UPDATE"):
             return None
-        if self.settings.session_expires is None:
+        if not self._times(request, dialog_id_of(request, incoming=True)):
             return None
         decided = session_timer.negotiate(
             request,
-            wanted=self.settings.session_expires,
+            wanted=self.settings.session_expires or self.settings.min_se,
             minimum=self.settings.min_se,
         )
         if not isinstance(decided, int):
@@ -729,8 +729,19 @@ class Uas:
 
     # -- session timers (RFC 4028) -----------------------------------------
 
-    def _supported(self: AsyncUserAgent) -> list[str]:
+    def _supported(self: AsyncUserAgent, *, timer: bool = False) -> list[str]:
+        """Our option tags; ``timer`` when asked for or already in use."""
         tags = [OPTION_TAG, REPLACES]
-        if self.settings.session_expires is not None:
+        if timer or self.settings.session_expires is not None:
             tags.append(session_timer.OPTION_TAG)
         return tags
+
+    def _times(
+        self: AsyncUserAgent, request: Request, dialog_id: DialogId | None
+    ) -> bool:
+        """Whether a session timer applies to the peer's ``request``."""
+        return (
+            self.settings.session_expires is not None
+            or session_timer.OPTION_TAG in option_tags(request)  # Require
+            or dialog_id in self._timers
+        )

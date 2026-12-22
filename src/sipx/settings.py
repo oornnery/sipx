@@ -87,8 +87,10 @@ class Settings:
         session_expires: session timer interval in seconds proposed in
             INVITEs and granted to peers that ask for none (RFC 4028).
             The refresher re-INVITEs or UPDATEs every half interval; the
-            other side sends BYE when no refresh comes. ``None`` turns
-            session timers off.
+            other side sends BYE when no refresh comes. The default,
+            ``None``, sends no ``Session-Expires`` and runs a timer only
+            when the peer demands one: ``Require: timer``, or a ``422`` to
+            our INVITE.
         min_se: shortest session interval accepted; shorter requests get
             ``422`` with this ``Min-SE``.
         info_packages: INFO packages this side accepts (RFC 6086), sent as
@@ -110,7 +112,7 @@ class Settings:
     limits: Limits = DEFAULT_LIMITS
     outbound_proxy: str | None = None
     supported: frozenset[str] = frozenset()
-    session_expires: int | None = 1800
+    session_expires: int | None = None
     min_se: int = session_timer.MIN_SE
     info_packages: frozenset[str] = frozenset()
     t1: float = T1

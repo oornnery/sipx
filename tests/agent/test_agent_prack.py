@@ -1,7 +1,15 @@
 import asyncio
 
-from sipx import AsyncUserAgent, Request, Response, new_tag
+import pytest
+
+from sipx import AsyncUserAgent, IncomingCall, Request, Response, new_tag
 from sipx.core.message import option_tags, parse_message
+from sipx.core.sdp import create_audio_answer, create_audio_offer
+
+OFFER = create_audio_offer("127.0.0.1", 40000).to_bytes()
+ANSWER = create_audio_answer(
+    create_audio_offer("127.0.0.1", 40000), "127.0.0.1", 50000
+).to_bytes()
 
 
 class FakeUas(asyncio.DatagramProtocol):
@@ -117,6 +125,67 @@ async def test_a_cancel_after_a_reliable_provisional_drops_the_early_dialog() ->
             await asyncio.sleep(0.01)
         assert not server.dialogs
         assert not server._uas_rseq
+
+
+@pytest.mark.parametrize("require", [False, True])
+async def test_1xx_is_reliable_only_when_asked_or_required(require: bool) -> None:
+    pracks: list[object] = []
+    async with (
+        AsyncUserAgent(local_address=("127.0.0.1", 0)) as server,
+        AsyncUserAgent(local_address=("127.0.0.1", 0)) as ua,
+    ):
+
+        @server.on_call
+        async def answer(call: IncomingCall) -> None:
+            pracks.append(await call.progress(ANSWER))
+            await call.answer(ANSWER)
+
+        host, port = server.transport.local_address
+        headers = {"Require": "100rel"} if require else {}
+        call = await ua.call(f"sip:bob@{host}:{port}", OFFER, headers=headers)
+        (early,) = [r for r in call.response.history if r.status_code == 183]
+        await call.bye()
+    assert ("RSeq" in early.headers) is require
+    assert (pracks[0] is not None) is require
+
+
+async def test_a_provisional_without_prack_fails_after_64_t1() -> None:
+    class Silent(asyncio.DatagramProtocol):
+        def __init__(self) -> None:
+            self.codes: list[int] = []
+
+        def datagram_received(self, data: bytes, addr) -> None:
+            response = parse_message(data)
+            assert isinstance(response, Response)
+            self.codes.append(response.status_code)
+
+    loop = asyncio.get_running_loop()
+    transport, peer = await loop.create_datagram_endpoint(
+        Silent, local_addr=("127.0.0.1", 0)
+    )
+    try:
+        async with AsyncUserAgent(local_address=("127.0.0.1", 0), t1=0.02) as server:
+
+            @server.on_call
+            async def answer(call: IncomingCall) -> None:
+                await call.ring()
+
+            host, port = server.transport.local_address
+            own = transport.get_extra_info("sockname")[1]
+            invite = (
+                f"INVITE sip:bob@{host}:{port} SIP/2.0\r\n"
+                f"Via: SIP/2.0/UDP 127.0.0.1:{own};branch=z9hG4bKnoprack\r\n"
+                f"From: <sip:alice@127.0.0.1>;tag=a\r\nTo: <sip:bob@127.0.0.1>\r\n"
+                f"Call-ID: noprack\r\nCSeq: 1 INVITE\r\n"
+                f"Contact: <sip:alice@127.0.0.1:{own}>\r\n"
+                "Max-Forwards: 70\r\nRequire: 100rel\r\nContent-Length: 0\r\n\r\n"
+            )
+            transport.sendto(invite.encode(), (host, port))
+            await asyncio.sleep(1.8)  # 64*T1 is 1.28 s
+    finally:
+        transport.close()
+    assert peer.codes.count(180) > 1
+    assert 500 in peer.codes
 
 
 async def test_a_reliable_1xx_to_a_reinvite_is_pracked_in_the_dialog() -> None:

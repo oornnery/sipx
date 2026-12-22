@@ -8,7 +8,6 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 - [ ] #13 agent: settings, send, receive, REGISTER
 - [ ] #14 agent: calls
 - [ ] #15 agent: OPTIONS, MESSAGE, INFO and SIP trace
-- [ ] #17 extensions: PRACK and session timers
 - [ ] #18 extensions: SUBSCRIBE/NOTIFY, presence, BLF, PUBLISH
 - [ ] #19 extensions: REFER and Replaces
 - [ ] #20 extensions: identity headers
@@ -17,6 +16,7 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Done
 
+- [x] #17 PRACK and session timers, off unless asked (5.0.0.dev16)
 - [x] protocol corrections found in review (5.0.0.dev15)
 - [x] #28 smaller protocol gaps in the agent (5.0.0.dev14)
 - [x] #23 the media follows a re-INVITE (5.0.0.dev13)

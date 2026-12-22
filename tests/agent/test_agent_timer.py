@@ -60,6 +60,55 @@ async def test_no_refresh_ends_the_call() -> None:
         assert server.dialogs == {}  # the BYE arrived
 
 
+async def test_no_session_timer_by_default() -> None:
+    async with pair(settings(), settings()) as (server, ua, uri, seen):
+        response = await ua._invite(uri)
+        assert "Session-Expires" not in seen[0].headers
+        assert "timer" not in seen[0].headers["Supported"]
+        assert "Session-Expires" not in response.headers
+        assert ua._timers == {} and server._timers == {}
+
+
+async def test_a_peer_that_requires_the_timer_gets_it_by_default() -> None:
+    async with pair(settings(), settings()) as (server, ua, uri, _seen):
+        asked = {"Require": "timer", "Session-Expires": "1800", "Supported": "timer"}
+        response = await ua._invite(uri, headers=asked)
+        assert response.headers["Session-Expires"] == "1800;refresher=uac"
+        assert response.headers["Require"] == "timer"
+        assert len(ua._timers) == 1 and len(server._timers) == 1
+        # A refresh without Require keeps the running timer.
+        refresh = await ua._update(response)
+        assert refresh.headers["Session-Expires"] == "1800;refresher=uac"
+        assert len(server._timers) == 1
+
+
+async def test_a_422_is_answered_by_default() -> None:
+    async with pair(settings(), settings()) as (server, ua, uri, _seen):
+        seen: list[Request] = []
+
+        server._handlers.pop("INVITE")
+
+        @server.on("INVITE")
+        async def demand(request: Request) -> Response:
+            seen.append(request)
+            if "Session-Expires" not in request.headers:
+                minimum = [("Min-SE", "600")]
+                return Response.for_request(
+                    request, 422, to_tag=new_tag(), headers=minimum
+                )
+            granted = [
+                ("Session-Expires", "600;refresher=uac"),
+                ("Require", "timer"),
+            ]
+            return Response.for_request(request, 200, to_tag=new_tag(), headers=granted)
+
+        response = await ua._invite(uri)
+        assert response.status_code == 200
+        assert seen[1].headers["Session-Expires"] == "600"
+        assert "timer" in ", ".join(seen[1].headers.get_all("Supported"))
+        assert len(ua._timers) == 1
+
+
 async def test_422_is_retried_with_min_se() -> None:
     async with pair(
         settings(session_expires=1800, min_se=600),

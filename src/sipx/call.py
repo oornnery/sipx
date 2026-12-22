@@ -454,13 +454,14 @@ class IncomingCall:
         self,
         sdp: bytes | str,
         *,
-        reliable: bool = True,
+        reliable: bool = False,
         headers: HeaderInput = (),
     ) -> Request | None:
         """Send ``183 Session Progress`` with an SDP answer, for early media.
 
-        Sent reliably (RFC 3262) when the caller supports ``100rel``, so the
-        answer cannot be lost; the PRACK is returned then.
+        With ``reliable=True`` and a caller that supports ``100rel``, or when
+        the INVITE requires it, it is sent reliably (RFC 3262), so the answer
+        cannot be lost; the PRACK is returned then.
         """
         response = self.response(183, headers=headers, body=sdp)
         return await self.provisional(response, reliable=reliable)
