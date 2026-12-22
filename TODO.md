@@ -5,12 +5,12 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Pending
 
-- [ ] #20 extensions: identity headers
 - [ ] #21 examples, CLI and interop lab
 - [ ] #22 release 5.0.0
 
 ## Done
 
+- [x] #20 identity headers (5.0.0.dev22)
 - [x] #19 REFER and Replaces (5.0.0.dev21)
 - [x] #18 SUBSCRIBE/NOTIFY, presence, BLF, PUBLISH (5.0.0.dev20)
 - [x] #15 OPTIONS, MESSAGE, INFO and SIP trace (5.0.0.dev19)

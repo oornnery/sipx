@@ -4,6 +4,8 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev22`: `sipx.core.ext.identity` documents how to send identity and
+  privacy headers on a call and how the callee reads them.
 - `5.0.0.dev21`: documented that Replaces takes over confirmed calls only; an
   INVITE naming an early dialog is answered `481`.
 - `5.0.0.dev20`: `ua.publish()` keeps event state published (RFC 3903);

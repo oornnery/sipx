@@ -1,6 +1,6 @@
 [project]
 name = "sipx"
-version = "5.0.0.dev21"
+version = "5.0.0.dev22"
 description = "SIP for Python: a sans-I/O core and an async user agent"
 readme = "README.md"
 requires-python = ">=3.14"
