@@ -209,6 +209,9 @@ class RtpSession:
         # The constructor's choice; negotiation may change telephone_event.
         self._dtmf_event = telephone_event
         self._set_codec(codec, telephone_event, ptime)
+        # Until an SDP says otherwise, either G.711 codec is understood.
+        for name, payload_type in _STATIC.items():
+            self._decoders.setdefault(payload_type, create_codec(name))
 
     async def open(self) -> Self:
         """Bind the sockets and start RTCP; ``async with`` calls it.
@@ -266,6 +269,9 @@ class RtpSession:
             self._rtcp_remote = None
         self.direction = negotiated.direction
         self._set_codec(negotiated.codec, negotiated.telephone_event, negotiated.ptime)
+        for codec in negotiated.codecs:
+            if codec.name.upper() in _STATIC and codec.clock_rate == SAMPLE_RATE:
+                self._decoders[codec.payload_type] = create_codec(codec.name)
 
     # -- SDP -------------------------------------------------------------------
 
@@ -347,6 +353,7 @@ class RtpSession:
             self.payload_type = codec.payload_type
         else:
             self.payload_type = _STATIC[self.codec]
+        self._decoders = {self.payload_type: self._codec}
         self.telephone_event = telephone_event
         self.ptime = ptime
         self.sample_rate = self._codec.sample_rate
@@ -519,7 +526,9 @@ class RtpSession:
             return AudioFrame(
                 bytes(self.samples_per_packet * 2), self.sample_rate, concealed=True
             )
-        return AudioFrame(self._codec.decode(frame.packet.payload), self.sample_rate)
+        # A packet buffered before a re-negotiation may have a number now gone.
+        codec = self._decoders.get(frame.packet.payload_type, self._codec)
+        return AudioFrame(codec.decode(frame.packet.payload), self.sample_rate)
 
     async def audio(self, seconds: float | None = None) -> AsyncIterator[AudioFrame]:
         """Frames from :meth:`receive_audio` until the session closes.
@@ -604,7 +613,7 @@ class RtpSession:
         if self.on_packet is not None:
             self.on_packet(packet)
         arrival = asyncio.get_running_loop().time()
-        if packet.payload_type == self.payload_type:
+        if packet.payload_type in self._decoders:
             self.stats.update(packet, arrival)
             self._buffer.push(packet)
             self._arrived.set()

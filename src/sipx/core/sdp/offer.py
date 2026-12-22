@@ -360,6 +360,8 @@ class NegotiatedAudio:
         remote_port: the peer's RTP port.
         direction: the local direction (what this side may do).
         ptime: packet duration in ms from the answer, else the offer, else 20.
+        codecs: every agreed audio codec, ``codec`` first; the peer may send
+            any of them.
     """
 
     codec: Codec
@@ -368,6 +370,7 @@ class NegotiatedAudio:
     remote_port: int
     direction: Direction
     ptime: int
+    codecs: tuple[Codec, ...] = ()
 
 
 def negotiate_audio(
@@ -435,5 +438,6 @@ def negotiate_audio(
             remote_port=remote_media.port,
             direction=direction,
             ptime=answered.ptime or offered.ptime or 20,
+            codecs=tuple(media_codecs),
         )
     return None

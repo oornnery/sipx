@@ -4,12 +4,14 @@ from array import array
 
 import pytest
 
+from sipx.core.codec import create_codec
 from sipx.core.errors import SipTimeoutError, TransportError
 from sipx.core.media import peak
 from sipx.core.sdp import Codec, NegotiatedAudio
 from sipx.rtp import RtpSession
 
 TONE = array("h", (int(8000 * math.sin(i / 5)) for i in range(160 * 4))).tobytes()
+ALAW = create_codec("PCMA")
 
 
 async def pair(**options):
@@ -113,6 +115,44 @@ async def test_configure_from_negotiation() -> None:
             await rtp.send_dtmf("1")
     with pytest.raises(ValueError):
         await RtpSession(("127.0.0.1", 0), codec="G729").open()
+
+
+async def test_the_peer_may_switch_between_the_agreed_codecs() -> None:
+    caller = await RtpSession(("127.0.0.1", 0), jitter_depth=1).open()
+    callee = await RtpSession(("127.0.0.1", 0), jitter_depth=1).open()
+    async with caller, callee:
+        caller.accept(callee.answer(caller.offer()))  # both list PCMU and PCMA
+        assert callee.codec == "PCMU"
+        caller.send_audio(TONE[:320])
+        caller.send_packet(8, ALAW.encode(TONE[320:640]), advance=160)
+        caller.send_audio(TONE[640:960])
+        frames = [await callee.receive_audio(timeout=1) for _ in range(3)]
+        assert not any(f.concealed for f in frames)
+        decoded = array("h", b"".join(f.pcm for f in frames))
+        sent = array("h", TONE[:960])
+        assert max(abs(x - y) for x, y in zip(sent, decoded, strict=True)) < 400
+        assert callee.stats.received == 3 and callee.stats.lost == 0
+
+
+async def test_only_the_agreed_payload_numbers_are_decoded() -> None:
+    a, b = await pair(jitter_depth=1)
+    async with a, b:
+        dynamic = Codec(96, "PCMA", 8000)
+        host, port = b.local_address
+        a.configure(
+            NegotiatedAudio(dynamic, None, host, port, "sendrecv", 20, (dynamic,))
+        )
+        b.send_packet(0, bytes(160), advance=160)  # PCMU was not agreed
+        b.send_packet(96, ALAW.encode(TONE[:320]), advance=160)
+        frame = await a.receive_audio(timeout=1)
+        assert peak(frame.pcm) > 5000
+
+
+async def test_either_g711_codec_is_understood_before_any_sdp() -> None:
+    a, b = await pair(jitter_depth=1)
+    async with a, b:
+        b.send_packet(8, ALAW.encode(TONE[:320]), advance=160)
+        assert peak((await a.receive_audio(timeout=1)).pcm) > 5000
 
 
 async def test_stranger_is_ignored_after_latch() -> None:
