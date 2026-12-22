@@ -540,7 +540,8 @@ class IncomingCall:
         late = session is not None and not self.offer and dialog_id is not None
         if late:
             future = asyncio.get_running_loop().create_future()
-            self._ua._late_answers[dialog_id] = future
+            invite = (dialog_id, self.request.cseq.number)
+            self._ua._late_answers[invite] = future
         try:
             call = await self.respond(response)
             if call is None:
@@ -559,7 +560,7 @@ class IncomingCall:
                     raise
         finally:
             if late:
-                self._ua._late_answers.pop(dialog_id, None)
+                self._ua._late_answers.pop(invite, None)
         return call
 
     async def reject(

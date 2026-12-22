@@ -367,7 +367,7 @@ class Uas:
         if exchange is not None:
             waited = exchange.tx.state == "completed"
         else:
-            waited = dialog is None or dialog.id in self._acks
+            waited = dialog is None or (dialog.id, request.cseq.number) in self._acks
         if waited:
             await self._emit("incoming_request", request)
         if exchange is not None:  # ACK for a non-2xx final
@@ -376,10 +376,11 @@ class Uas:
             )
             return
         if dialog is not None and dialog.receive_request(request):
-            event = self._acks.pop(dialog.id, None)
+            invite = (dialog.id, request.cseq.number)
+            event = self._acks.pop(invite, None)
             if event is not None:
                 event.set()
-            late = self._late_answers.pop(dialog.id, None)
+            late = self._late_answers.pop(invite, None)
             if late is not None and not late.done():
                 late.set_result(request.body if _is_sdp(request) else b"")
             call = self._calls.get(dialog.id)
@@ -719,7 +720,8 @@ class Uas:
     async def _retransmit_2xx(
         self: AsyncUserAgent, response: Response, remote: Address, dialog: Dialog
     ) -> None:
-        acked = self._acks[dialog.id] = asyncio.Event()
+        invite = (dialog.id, response.cseq.number)
+        acked = self._acks[invite] = asyncio.Event()
         interval, waited = self.settings.t1, 0.0
         try:
             while waited < 64 * self.settings.t1:
@@ -737,7 +739,7 @@ class Uas:
                     await self.transport.send(response.to_bytes(), remote)
                 interval = min(interval * 2, self.settings.t2)
         finally:
-            self._acks.pop(dialog.id, None)
+            self._acks.pop(invite, None)
         # No ACK within 64*T1: the session is not up, so end it (§13.3.1.4).
         with contextlib.suppress(SipError):
             await self._bye(dialog, by="timeout", why="no ACK")

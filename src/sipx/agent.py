@@ -158,9 +158,10 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
         self._pending_invites: dict[str, _Exchange[ClientTransactionMachine]] = {}
         self._handlers: dict[str, Handler] = {}
         self._learned: Address | None = None
-        self._acks: dict[DialogId, asyncio.Event] = {}  # UAS 2xx awaiting ACK
+        # UAS 2xx awaiting ACK, by dialog and CSeq number of the INVITE.
+        self._acks: dict[tuple[DialogId, int], asyncio.Event] = {}
         # Late-offer calls whose 2xx carried our offer: the ACK's SDP answer.
-        self._late_answers: dict[DialogId, asyncio.Future[bytes]] = {}
+        self._late_answers: dict[tuple[DialogId, int], asyncio.Future[bytes]] = {}
         # Early dialogs of INVITEs we sent, and their RSeq state (RFC 3262).
         self._early: dict[DialogId, Dialog] = {}
         self._rseq = RSeqTracker()

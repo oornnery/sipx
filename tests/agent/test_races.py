@@ -8,7 +8,7 @@ import contextlib
 
 import pytest
 
-from sipx import AsyncUserAgent, Request, Response, TransportError
+from sipx import AsyncUserAgent, IncomingCall, Request, Response, TransportError
 from sipx.core.message import parse_message
 from sipx.core.sdp import create_audio_offer
 
@@ -157,3 +157,22 @@ async def test_an_unreachable_invite_is_not_sent_again() -> None:
         assert len(peer.got) == sent
         peer.answer(invite, 180, peer.contact)  # it was reachable after all
         await peer.next("CANCEL")
+
+
+async def test_each_2xx_waits_for_its_own_ack() -> None:
+    async with agent(t1=0.01, t2=0.02) as (peer, ua):
+
+        @ua.on_call
+        async def incoming(call: IncomingCall) -> None:
+            await (await call.answer(SDP)).wait()
+
+        peer.request(ua, "INVITE", 1, body=SDP)
+        to = (await peer.next(200)).headers["To"]
+        peer.request(ua, "INVITE", 2, to=to, body=SDP)  # the first ACK is late
+        while (await peer.next(200)).cseq.number != 2:
+            pass
+        peer.request(ua, "ACK", 1, to=to)
+        peer.request(ua, "ACK", 2, to=to)
+        await asyncio.sleep(0.8)  # 64*T1 is 0.64 s
+        assert peer.requests() == []  # no BYE
+        assert [d.state for d in ua.dialogs.values()] == ["confirmed"]
