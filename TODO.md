@@ -5,10 +5,11 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Pending
 
-- [ ] #22 release 5.0.0
+- [ ] #22 release 5.0.0: PR `dev` to `master`, tag `v5.0.0`, PyPI
 
 ## Done
 
+- [x] #22 v5 documentation and workflows (5.0.0.dev24)
 - [x] #21 examples, CLI and interop lab (5.0.0.dev23)
 - [x] #20 identity headers (5.0.0.dev22)
 - [x] #19 REFER and Replaces (5.0.0.dev21)

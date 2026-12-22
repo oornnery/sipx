@@ -1,14 +1,10 @@
-name: Publish Package
+name: publish
 
+# Only a pushed version tag publishes. PyPI trusted publishing (environment
+# `pypi`), no stored token.
 on:
-  release:
-    types: [published]
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Release tag to publish
-        required: true
-        default: v4.0.0
+  push:
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -21,9 +17,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
-          fetch-depth: 0
 
       - uses: astral-sh/setup-uv@v6
         with:
@@ -33,13 +26,10 @@ jobs:
         run: uv python install 3.14
 
       - name: Install dependencies
-        run: uv sync --all-groups
+        run: uv sync --locked --all-groups
 
-      - name: Verify release tag matches package version
-        run: |
-          expected="v$(uv run python -c 'import pathlib, tomllib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"])')"
-          actual="${{ github.event.release.tag_name || inputs.tag }}"
-          test "$actual" = "$expected"
+      - name: Verify tag matches package version
+        run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
 
       - name: Format check
         run: uv run ruff format --check .
@@ -48,7 +38,7 @@ jobs:
         run: uv run ruff check .
 
       - name: Type check
-        run: uv run ty check
+        run: uv run ty check src
 
       - name: Test
         run: uv run pytest

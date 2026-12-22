@@ -2,8 +2,45 @@
 
 ## 5.0.0 - in development
 
-A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
+A rebuild. The API of 4.0.0 is gone: [docs/migration.md](docs/migration.md).
+The changes below are relative to 4.0.0.
 
+### Added
+
+- `AsyncUserAgent`, client and server on one socket: registrations that refresh
+  themselves, calls in both directions, hold and resume, PRACK, session timers,
+  SUBSCRIBE/NOTIFY, PUBLISH, REFER, Replaces.
+- `sipx.rtp.RtpSession`: G.711, DTMF (RFC 4733), RTCP, following re-INVITEs.
+- A call report, `redact()` for SIP traces, presence and BLF bodies.
+- Examples, an Asterisk and SIPp lab, a `lint`, `test` and `publish` workflow
+  each, tests on Linux and Windows.
+
+### Changed
+
+- The protocol is a sans-I/O layer in `sipx.core`; sockets are in
+  `sipx.transport`.
+- Requires Python 3.14, no runtime dependency.
+- The `sipx` command is part of the package: `register`, `options`, `message`,
+  `call`.
+- PyPI publishing runs only on a pushed `v*` tag; no release is created
+  automatically.
+
+### Removed
+
+- TLS, DNS SRV, the bundled apps and `sipx.examples`, PyAudio helpers, the
+  message builder and summary helpers.
+
+### Fixed
+
+- The agent answers in-dialog requests (BYE, re-INVITE, UPDATE) itself.
+- No packet stops the receive loop, and what a peer can make it hold is bounded
+  by `Limits`.
+
+### By development version
+
+- `5.0.0.dev24`: README, migration guide and RFC table rewritten for v5;
+  `SPEC.md`, `DESIGN.md` and `FORMAT.md`, which described 4.0.0, removed; new
+  `lint`, `test` and `publish` workflows.
 - `5.0.0.dev23`: `examples/` (register, options, message, call, answer,
   presence, transfer, trace, soundcard, loopback), the `sipx` command
   (`register`, `options`, `message`, `call`) and an interop lab with Asterisk

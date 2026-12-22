@@ -1,263 +1,206 @@
 # sipx
 
-`sipx` is a Python SIP protocol library: an httpx-style async client, sans-I/O
-SIP/SDP/RTP primitives, and media helpers. Use it to send REGISTER, OPTIONS,
-MESSAGE, INVITE, SUBSCRIBE, and arbitrary SIP methods against any cooperative
-peer, with Digest authentication, dialog tracking, and UDP/TCP/TLS transports.
+SIP for Python: a sans-I/O protocol core and an asyncio user agent. One class,
+`AsyncUserAgent`, is both client and server on one socket. It needs Python 3.14
+and has no runtime dependency.
 
-Requires Python `>=3.14`.
+It is an experimental library: the API can still change.
 
 ## Install
 
-From the repository root (editable workspace install):
-
 ```bash
-uv sync
-```
-
-Or install the published package when available:
-
-```bash
-pip install sipx
+pip install sipx    # or: uv add sipx
 ```
 
 ## Quick start
 
+Two agents on the loopback address, one calling the other. No server needed.
+
 ```python
 import asyncio
-from sipx import AsyncClient, AuthDigest, Settings
 
-settings = Settings(
-    from_uri="sip:1001@example.com",
-    timeout=10.0,
-)
-auth = AuthDigest(username="1001", password="secret")
+from sipx import AsyncUserAgent, IncomingCall
+
+LOCAL = ("127.0.0.1", 0)
+
 
 async def main() -> None:
-    async with AsyncClient(settings=settings, auth=auth) as client:
-        response = await client.register("sip:pbx.example.com:5060")
+    async with (
+        AsyncUserAgent("sip:alice@127.0.0.1", local_address=LOCAL) as alice,
+        AsyncUserAgent("sip:bob@127.0.0.1", local_address=LOCAL) as bob,
+    ):
+
+        @bob.on("MESSAGE")
+        async def received(request) -> int:
+            print(request.text())
+            return 200
+
+        host, port = bob.transport.local_address
+        response = await alice.message(f"sip:bob@{host}:{port}", "hello")
         print(response.status_code, response.reason)
+
 
 asyncio.run(main())
 ```
 
-## AsyncClient
+[`examples/loopback.py`](examples/loopback.py) does the same with a call, RTP
+audio and DTMF.
 
-`AsyncClient` is the main runtime. One client, one `Settings`, optional
-`AuthDigest`, and optional `event_hooks`.
+## What is in this version
 
-### UAC methods
+In: REGISTER with Digest; INVITE, ACK, BYE, CANCEL; dialogs and transactions;
+SDP offer/answer; RTP with G.711, RTCP, DTMF (RFC 4733 and INFO); UDP and TCP;
+OPTIONS, MESSAGE, INFO; hold and resume; PRACK; session timers;
+SUBSCRIBE/NOTIFY, presence, BLF, PUBLISH; REFER and Replaces; identity headers;
+`rport` and keep-alive; a redacted SIP trace and a call report.
 
-| Method | RFC | Purpose |
-| --- | --- | --- |
-| `register(uri, **headers)` | 3261 | REGISTER / unregister (`Expires: 0`) |
-| `options(uri)` | 3261 §11 | Capability probe |
-| `message(uri, body, **headers)` | 3428 | SIP MESSAGE |
-| `invite(uri, **kwargs)` | 3261 §13 | Start a session |
-| `subscribe(uri, **headers)` | 3265 | Event subscription |
-| `request(method, uri, **kwargs)` | — | Any SIP method (INFO, NOTIFY, …) |
-| `ack(call_id)` | 3261 §13.2.2.4 | Confirm a 2xx INVITE |
-| `bye(call_id)` | 3261 §15 | Terminate a dialog |
-| `cancel(call_id)` | 3261 §9 | Abort a pending INVITE |
+Not in this version: TLS, WebSocket, ICE/STUN/TURN, SRTP, DNS NAPTR/SRV, MWI,
+GRUU and outbound, Opus, a blocking API.
 
-### UAS handlers
+The RFC by RFC list is in [`.spec/rfc-compliance.md`](.spec/rfc-compliance.md).
 
-Register inbound handlers with decorators; deliver requests with
-`handle_request()`:
+## Use
+
+The snippets run inside `async with AsyncUserAgent(...) as ua:`.
 
 ```python
-from sipx import AsyncClient, Response
-
-client = AsyncClient()
-
-@client.on_options
-async def handle_options(request) -> Response:
-    return Response(
-        status_code=200,
-        reason="OK",
-        headers={"Allow": "INVITE, ACK, BYE, OPTIONS, MESSAGE"},
-        request=request,
-    )
-
-# In your receive loop:
-# response = await client.handle_request(inbound_request)
+AsyncUserAgent("sip:1001@pbx.example", auth=("1001", password))
 ```
 
-### Responses and `history`
+### Register
 
-Every UAC call returns one final `Response` (the first `>= 200`). Provisional
-`1xx` replies and `401`/`407` Digest challenges are collected on
-`response.history` in arrival order, each with its own `.request`:
+Refreshed until the block ends, then removed.
 
 ```python
-response = await client.invite("sip:6000@pbx.example.com")
-for item in response.history:
-    print(item.status_code, item.reason)
-print(response.status_code)  # final
+async with ua.register(keepalive=25) as registration:
+    print(registration.expires)
 ```
 
-### Event hooks
+### Call with media
 
-Hooks follow the httpx pattern — a dict of event name to list of callables
-(sync or async, side-effect only):
+The block ends the call with a BYE. `call` also offers `hold()`, `resume()` and
+`send_dtmf()` (INFO); `RtpSession.send_dtmf()` sends it in the media.
 
 ```python
-def log_request(request) -> None:
-    print(f"> {request.method} {request.uri}")
+from sipx.rtp import RtpSession
 
-def log_response(response) -> None:
-    print(f"< {response.status_code}")
-
-client = AsyncClient(
-    event_hooks={"request": [log_request], "response": [log_response]},
-)
+async with RtpSession() as rtp, ua.call("sip:600@pbx.example", rtp) as call:
+    await rtp.play(pcm)  # 8 kHz, 16-bit mono
+    await rtp.send_dtmf("1")
 ```
 
-### CANCEL a ringing INVITE
-
-`invite()` blocks until the final response. To abort a still-ringing call, run
-the INVITE in one task and `cancel()` from another. Pass an explicit `Call-ID`
-so the cancel task knows what to target:
+### Incoming call
 
 ```python
-import asyncio
-
-async with AsyncClient(settings=settings, auth=auth) as client:
-    call_id = "demo-call-1"
-    invite = asyncio.create_task(
-        client.invite("sip:6000@pbx.example.com", **{"Call-ID": call_id})
-    )
-    await asyncio.sleep(1)
-    await client.cancel(call_id)   # 200 OK to CANCEL
-    response = await invite        # 487 Request Terminated
+@ua.on_call
+async def incoming(call: IncomingCall) -> None:
+    await call.ring()
+    async with RtpSession() as rtp, call.answer(rtp) as active:
+        echo = ua.spawn(rtp.echo())
+        await active.wait()  # until the caller hangs up
+        echo.cancel()
 ```
 
-### Settings
+`await call.reject()` refuses it with `486`.
+
+### Message
 
 ```python
-from sipx import Settings
+response = await ua.message("sip:bob@pbx.example", "hello")
 
-settings = Settings(
-    from_uri="sip:1001@example.com",
-    contact_uri="sip:1001@192.168.1.10:5060",
-    local_host="0.0.0.0",
-    local_port=0,          # 0 = ephemeral
-    timeout=10.0,
-    rport=True,            # RFC 3581; add ;rport to UDP Via
-    retransmit=True,       # RFC 3261 §17 UDP retransmission
-    user_agent="my-app/1.0",
-)
+
+@ua.on("MESSAGE")
+async def received(request: Request) -> int:
+    print(request.text())
+    return 200
 ```
 
-`AsyncClient.learned_address` exposes the public `(host, port)` learned from
-`received`/`rport` parameters echoed on response Via headers.
+### Presence, BLF and publish
 
-## RFC behavior
+The event is `presence`, or `dialog` for a busy lamp field.
+`sipx.core.ext.presence` and `sipx.core.ext.dialoginfo` parse the bodies.
 
-`AsyncClient` correlates replies by `Call-ID`, CSeq number/method, top Via
-`branch`, and destination port. For hostname targets the source IP is accepted
-(the datagram arrives from the resolved address); for IP-literal targets the
-source host must match.
-
-Implemented client behavior:
-
-- **UDP retransmission (§17).** T1/T2 backoff until reply or `timeout`; INVITE
-  stops after the first provisional; TCP/TLS never retransmit.
-- **Non-2xx INVITE ACK (§17.1.1.3).** Auto-ACK on 3xx–6xx finals.
-- **CANCEL (§9).** `cancel(call_id)` for a pending INVITE.
-- **rport (RFC 3581).** Outgoing UDP Via carries `;rport`; toggle with
-  `Settings.rport`.
-- **PRACK / 100rel (RFC 3262).** Reliable provisionals (RSeq + `100rel`) are
-  auto-PRACKed with `RAck`.
-- **Digest (RFC 7616/8760).** `AuthDigest` supports MD5, MD5-sess, SHA-256,
-  SHA-256-sess; one challenge retry per request.
-- **Dialog tags (§12.2.2).** UAC dialogs reject conflicting From/To tags.
-- **Content-Length.** Added on every outbound `Request.to_bytes()` (needed for
-  TCP/TLS framing).
-
-Inbound requests are not auto-routed: the receive loop dispatches responses to
-in-flight calls; call `handle_request()` yourself to reach `on_*` handlers.
-
-Standalone extension handlers under `sipx/extensions/` (PRACK, DNS, events,
-presence, outbound) are test-only and not wired into `AsyncClient`.
-
-## Core modules
-
-| Module | Contents |
-| --- | --- |
-| `sipx.client` | `AsyncClient`, transports, response correlation |
-| `sipx.models` | `Request`, `Response` dataclasses |
-| `sipx.config` | `Settings` |
-| `sipx.protocol` | Transactions, dialog, `AuthDigest`, event hooks |
-| `sipx.transport` | UDP, TCP, TLS, registry |
-| `sipx.sip` | Sans-I/O parser, serializer, URI, Digest helpers |
-| `sipx.sdp` | Session description, offer/answer (PCMU, PCMA, telephone-event) |
-| `sipx.rtp` | Packet parse/serialize, G.711, RFC4733 DTMF, jitter buffer, `RtpAudioSession` |
-| `sipx.media` | `AudioFrame`, synthetic `silence`/`noise` sources, optional PyAudio |
-
-Root exports include `AsyncClient`, `AuthDigest`, `Settings`, `Request`,
-`Response`, `EventHooks`, and the SIP/SDP/RTP types above.
-
-## Examples
-
-Runnable scripts under `sipx.examples` use only the core package. Run from the
-repository root with `uv run`. They default to the public Mizu demo account but
-read generic `SIPX_*` env vars so the same code targets any SIP provider:
-
-```bash
-export SIPX_LOCAL_HOST=<your-local-ip>
-export SIPX_TARGET=sip:<target>@demo.mizu-voip.com:37075
-
-# Optional overrides for non-Mizu providers:
-export SIPX_AOR=sip:1001@example.com
-export SIPX_REGISTRAR=sip:pbx.example.com:5060
-export SIPX_USERNAME=1001
-export SIPX_PASSWORD=...
-export SIPX_REMOTE_HOST=pbx.example.com
-export SIPX_REMOTE_PORT=5060
-
-uv run python -m sipx.examples.register
-uv run python -m sipx.examples.unregister
-uv run python -m sipx.examples.options
-uv run python -m sipx.examples.message
-uv run python -m sipx.examples.subscribe
-uv run python -m sipx.examples.invite
-uv run python -m sipx.examples.call
-uv run python -m sipx.examples.cancel
-uv run python -m sipx.examples.info_dtmf
-uv run python -m sipx.examples.hooks_history
-uv run python -m sipx.examples.server
+```python
+async with ua.subscribe("sip:1002@pbx.example", "presence") as subscription:
+    async for notify in subscription:
+        print(notify.body)
 ```
 
-Set `SIPX_DEBUG=1` to print SIP wire to stderr, for example
-`SIPX_DEBUG=1 uv run python -m sipx.examples.options`.
+```python
+from sipx.core.ext.presence import Presence, PresenceTuple
 
-| Example | Needs live peer | Notes |
-| --- | --- | --- |
-| `register`, `unregister` | yes | `SIPX_EXPIRES` |
-| `options`, `message` | yes | `SIPX_MESSAGE`, `SIPX_CONTENT_TYPE` |
-| `subscribe` | yes | `SIPX_EVENT`, `SIPX_ACCEPT` |
-| `invite`, `call` | yes | `SIPX_CODECS`, `SIPX_RTP_PORT` |
-| `cancel` | yes | `SIPX_CANCEL_AFTER` (seconds before CANCEL) |
-| `info_dtmf`, `hooks_history` | yes | in-dialog INFO / event hooks demo |
-| `server` | no | offline UAS via `handle_request` |
+aor = "sip:1001@pbx.example"
+body = Presence(aor, (PresenceTuple("t1", "open"),)).to_xml()
+async with ua.publish(aor, body) as publication:
+    print(publication.expires)
+```
+
+### Transfer
+
+```python
+transfer = await call.refer("sip:700@pbx.example")
+print(await transfer.wait(timeout=30))  # the final status code
+```
+
+For an attended transfer: `call.refer(uri, replaces=other_call)`.
+
+### Trace
+
+`redact()` gives a message as text with its credentials masked.
+
+```python
+from sipx import AsyncUserAgent, redact
+
+
+def trace(message) -> None:
+    print(redact(message))
+
+
+AsyncUserAgent(aor, event_hooks={"request": [trace], "response": [trace]})
+```
+
+The other events are `provisional`, `incoming_request` and `outgoing_response`.
+
+### Call report
+
+`call.report` (or `await call.wait()`) holds the status, setup time, duration
+and who ended the call. A refused call raises `StatusError` with `.response` and
+`.report`.
+
+### Command line
+
+```text
+sipx register [uri] [--expires 3600]
+sipx options uri
+sipx message uri text
+sipx call uri [--dtmf DIGITS] [--duration 10]
+```
+
+All take `--aor`, `--user`, `--proxy`, `--transport udp|tcp` and `--trace`. The
+password comes from `SIPX_PASSWORD`; `register` and `--user` ask for it when
+that is unset.
+
+More in [`examples/`](examples/): each script says how to run it.
+
+## Layout
+
+| Path                  | What                                                 |
+| --------------------- | ---------------------------------------------------- |
+| `src/sipx/`           | the user agent: registrations, calls, subscriptions  |
+| `src/sipx/core/`      | sans-I/O protocol: messages, SDP, dialogs, auth, RTP |
+| `src/sipx/transport/` | UDP and TCP                                          |
+| `src/sipx/rtp.py`     | `RtpSession`                                         |
+| `src/sipx/cli.py`     | the `sipx` command                                   |
+
+`import sipx` gives the public API.
 
 ## Development
 
 ```bash
-ruff format --check .
-ruff check .
-uv run ty check
-uv run pytest
+uv sync --all-groups
+uv run task check
 ```
 
-Core tests live under `tests/`. See `SPEC.md`, `DESIGN.md`, and `CHANGELOG.md`
-for implementation detail and version history.
-
-## Security
-
-- Redact `Authorization` and `Proxy-Authorization` before logging SIP wire.
-- Redact SDP `a=crypto` lines in artifacts and debug output.
-- Do not commit real account passwords or provider API keys.
-- Use TLS (`transport="tls"`) for SIP over untrusted networks.
-- Obtain consent and respect CPS limits before placing outbound calls.
+- [Interop lab](docs/interop.md): Asterisk and SIPp.
+- [Migrating from 4.0.0](docs/migration.md)
+- [Changelog](CHANGELOG.md)
