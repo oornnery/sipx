@@ -212,7 +212,7 @@ class ClientTransactionMachine(_Transaction):
     Call :meth:`start` once to get the initial send.
     """
 
-    __slots__ = ("_started", "ack")
+    __slots__ = ("_started", "abandoned", "ack")
 
     def __init__(
         self,
@@ -236,6 +236,8 @@ class ClientTransactionMachine(_Transaction):
         )
         self.ack: Request | None = None
         """The ACK this transaction sent for a non-2xx final response."""
+        self.abandoned = False
+        """:meth:`abandon` was called."""
         self._started = False
 
     @property
@@ -254,6 +256,17 @@ class ClientTransactionMachine(_Transaction):
         self._start(timeout, 64 * self.t1, now)
         return [Send(self.request)]
 
+    def abandon(self, now: float) -> None:
+        """Stop sending an INVITE nobody waits for and end within 64*T1 (§9.1).
+
+        Responses still match, so the caller can CANCEL on a provisional and
+        end a 2xx. Call it again when the CANCEL goes out: 64*T1 start over.
+        """
+        if self.is_invite and self.state in ("calling", "proceeding"):
+            self.abandoned = True
+            self._stop("A")
+            self._start("B", 64 * self.t1, now)
+
     def receive(self, response: Response, now: float) -> list[Action]:
         """Process a response that matched this transaction."""
         if self.is_invite:
@@ -265,7 +278,8 @@ class ClientTransactionMachine(_Transaction):
         if self.state in ("calling", "proceeding"):
             if status < 200:
                 self.state = "proceeding"
-                self._stop("A", "B")
+                if not self.abandoned:
+                    self._stop("A", "B")
                 return [Deliver(response)]
             self._stop("A", "B")
             if status < 300:

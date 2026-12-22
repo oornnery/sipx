@@ -27,7 +27,13 @@ from typing import TYPE_CHECKING
 
 from sipx.call import Call, IncomingCall, MediaSession
 from sipx.core.dialog import Dialog, DialogId, dialog_id_of
-from sipx.core.errors import DialogError, ParseError, SipError, TransactionError
+from sipx.core.errors import (
+    DialogError,
+    ParseError,
+    SipError,
+    SipTimeoutError,
+    TransactionError,
+)
 from sipx.core.ext import timer as session_timer
 from sipx.core.ext.prack import make_prack
 from sipx.core.message import Request, Response
@@ -88,7 +94,8 @@ class Calls:
         is acknowledged at once. With ``ack=False`` call :meth:`_ack` yourself,
         for example to send an SDP answer in the ACK. If nobody answers
         within ``timeout`` (``settings.invite_timeout``) the INVITE is
-        cancelled and the 487 is returned.
+        cancelled and the 487 is returned; an answer that comes too late is
+        ended with BYE and raises :class:`SipTimeoutError`.
         """
         fields = Headers(headers)
         encoded = _encode(body)
@@ -216,6 +223,8 @@ class Calls:
             headers.add("Content-Type", _SDP)
             self._sdp[dialog.id] = encoded
         request = dialog.create_request("ACK", headers=headers, body=encoded)
+        # A late 2xx may answer an older INVITE than the dialog's last one.
+        request.headers.replace("CSeq", str(CSeq(response.cseq.number, "ACK")))
         remote = await self._destination(request)
         request = await self._with_via(request, remote)
         exchange = self._client_exchanges.get(client_key(response))
@@ -452,33 +461,69 @@ class Calls:
     ) -> None:
         """Wind down an INVITE whose caller stopped waiting for it.
 
-        CANCEL goes out at once when a provisional already came, otherwise
-        when the first one comes: §9.1 forbids it before. A 2xx that crosses
-        the CANCEL still created a dialog at the callee, so it is ACKed and
-        ended with BYE (§15); a non-2xx final ends the matter.
+        It is not sent again. CANCEL goes out at once when a provisional
+        already came, otherwise when the first one comes: §9.1 forbids it
+        before. A 2xx that crosses the CANCEL still created a dialog at the
+        callee, so it is ACKed and ended with BYE (§15); a non-2xx final ends
+        the matter, and so do 64*T1 without one.
         """
-        if ringing:
-            self.spawn(self._cancel_quietly(exchange))
+        if not (ringing and exchange.tx.abandoned):  # else the CANCEL is out
+            self._give_up(exchange, cancel=ringing)
         while (response := await exchange.inbox.get()) is not None:
             if response.is_provisional:
                 if not ringing:
                     ringing = True
-                    self.spawn(self._cancel_quietly(exchange))
+                    self._give_up(exchange, cancel=True)
                 continue
             exchange.finished = True
             if response.is_success:
                 await self._end_fork(exchange, response)
             return
 
+    def _give_up(
+        self: AsyncUserAgent,
+        exchange: _Exchange[ClientTransactionMachine],
+        *,
+        cancel: bool,
+    ) -> None:
+        exchange.tx.abandon(asyncio.get_running_loop().time())
+        exchange.wake.set()
+        if cancel:
+            self.spawn(self._cancel_quietly(exchange))
+
+    async def _cancel_ringing(
+        self: AsyncUserAgent,
+        exchange: _Exchange[ClientTransactionMachine],
+        provisionals: list[Response],
+    ) -> Response:
+        """CANCEL an INVITE that rang for too long and return its final response.
+
+        Raises:
+            SipTimeoutError: no final within 64*T1, or a 2xx crossed the
+                CANCEL; that call is ended.
+        """
+        self._give_up(exchange, cancel=True)
+        response = await self._final(exchange, provisionals)
+        if response.is_success:
+            self.spawn(self._end_fork(exchange, response))
+            raise SipTimeoutError("answered after the timeout")
+        return response
+
     async def _end_fork(
         self: AsyncUserAgent,
         exchange: _Exchange[ClientTransactionMachine],
         response: Response,
     ) -> None:
-        """ACK a 2xx no call is kept for, then BYE it (RFC 3261 §13.2.2.4)."""
+        """ACK a 2xx no call is kept for, then BYE it (RFC 3261 §13.2.2.4).
+
+        A re-INVITE's 2xx only gets the ACK: its call goes on.
+        """
         request = exchange.tx.request
         response.request = request
         with contextlib.suppress(SipError):
+            if request.to_tag is not None:
+                await self._ack(response)
+                return
             dialog = Dialog.from_uac(request, response)
             self.dialogs[dialog.id] = dialog
             await self._ack(response)

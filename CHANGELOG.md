@@ -4,6 +4,9 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev12`: an INVITE that timed out or whose task was cancelled is no
+  longer sent again; a late provisional gets a CANCEL and a late 2xx an ACK
+  and a BYE.
 - `5.0.0.dev11`: a request sent again inside a dialog, after a Digest challenge
   or a redirect, takes the dialog's next CSeq, so the request after it is no
   longer refused with `500`.

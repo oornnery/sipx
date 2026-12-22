@@ -631,19 +631,13 @@ class AsyncUserAgent(Calls, Uas, Routing):
             except SipTimeoutError:
                 raise  # Timer B or F fired, or the client closed
             except TimeoutError:
-                if not provisionals:
-                    # Nothing to CANCEL before a provisional (§9.1).
-                    raise SipTimeoutError("no response") from None
-                if not invite:
-                    raise
-            # Timer C: cancel the ringing INVITE and wait for its 487.
-            await self._cancel(self._pending_invites[request.call_id])
-            async with asyncio.timeout(64 * tx.t1):
-                return await self._final(exchange, provisionals)
-        except SipTimeoutError:
-            raise
-        except TimeoutError:
-            raise SipTimeoutError("no final response") from None
+                if invite and provisionals:  # Timer C
+                    return await self._cancel_ringing(exchange, provisionals)
+                if invite:
+                    self.spawn(self._abandon(exchange, ringing=False))
+                raise SipTimeoutError(
+                    "no final response" if provisionals else "no response"
+                ) from None
         except asyncio.CancelledError:
             # The caller gave up: stop the phone ringing (§9.1).
             if invite and not exchange.finished:
