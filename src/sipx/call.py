@@ -390,7 +390,9 @@ class IncomingCall:
             final responses belong to the same dialog.
         replaces: the dialog this call takes over when the INVITE carries
             Replaces (an attended transfer, RFC 3891); answering it ends
-            that dialog with BYE. ``None`` for an ordinary call.
+            that dialog with BYE. ``None`` for an ordinary call. Only
+            confirmed dialogs can be named: early dialogs are not replaced,
+            and such an INVITE is answered ``481``.
         report: the :class:`CallReport` of a call that was refused or
             cancelled; ``None`` otherwise (an answered one reports on
             :attr:`Call.report`).

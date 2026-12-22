@@ -4,6 +4,8 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev21`: documented that Replaces takes over confirmed calls only; an
+  INVITE naming an early dialog is answered `481`.
 - `5.0.0.dev20`: `ua.publish()` keeps event state published (RFC 3903);
   `ua.notify()` sends the NOTIFYs of a SUBSCRIBE an `on("SUBSCRIBE")` handler
   accepted, whose 2xx now carries Expires and Contact.

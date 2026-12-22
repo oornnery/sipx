@@ -375,6 +375,28 @@ async def test_replaces_that_cannot_be_honoured(
         await call.bye()
 
 
+async def test_replaces_does_not_take_over_an_early_dialog() -> None:
+    refused: asyncio.Future[int] = asyncio.get_running_loop().create_future()
+    async with agents() as (callee, caller, uri):
+
+        @callee.on_call
+        async def incoming(call: IncomingCall) -> None:
+            await call.ring()
+            replaces = (
+                f"{call.request.call_id};to-tag={call.request.from_address.tag}"
+                f";from-tag={call.to_tag}"
+            )
+            response = await callee._invite(
+                uri_of_bob(caller), headers=[("Replaces", replaces)], body=OFFER
+            )
+            refused.set_result(response.status_code)
+            await call.answer(ANSWER)
+
+        call = await caller.call(uri, OFFER)
+        assert await refused == 481
+        await call.bye()
+
+
 async def test_dtmf_over_info_both_formats_and_bad_body() -> None:
     answered: asyncio.Future[Call] = asyncio.get_running_loop().create_future()
     async with agents() as (callee, caller, uri):
