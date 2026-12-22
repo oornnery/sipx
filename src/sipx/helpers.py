@@ -1,0 +1,129 @@
+"""Small message helpers shared by the client modules."""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+from collections.abc import Callable, Coroutine, Generator
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, field
+from typing import Any
+
+from sipx.core.errors import TransportError
+from sipx.core.message import Request, Response
+from sipx.core.message.headers import Headers
+from sipx.core.transaction import ClientTransactionMachine, ServerTransactionMachine
+from sipx.transport import Address
+
+_SDP = "application/sdp"
+
+
+def _is_sdp(message: Request | Response) -> bool:
+    content_type = message.headers.get("Content-Type", "")
+    return bool(message.body) and content_type.lower().startswith(_SDP)
+
+
+def _allows(message: Request | Response, method: str) -> bool:
+    """Whether ``message``'s Allow lists ``method``."""
+    return method in {
+        item.strip().upper()
+        for value in message.headers.get_all("Allow")
+        for item in value.split(",")
+    }
+
+
+def _encode(body: bytes | str) -> bytes:
+    return body.encode() if isinstance(body, str) else body
+
+
+def _host(host: str) -> str:
+    return f"[{host}]" if ":" in host else host
+
+
+def _with_received(response: Response, request: Request, source: Address) -> Response:
+    """Echo ``received``/``rport`` on the top Via (RFC 3581 §4)."""
+    via = request.via
+    if not via.has_parameter("rport") and via.host == source[0]:
+        return response
+    top = via.with_parameter("received", source[0])
+    if via.has_parameter("rport"):
+        top = top.with_parameter("rport", str(source[1]))
+    vias = list(response.headers.get_all("Via"))
+    if not vias:
+        return response
+    rest = vias[0].split(",", 1)[1:]  # other via-parms in the same field
+    vias[0] = ", ".join([str(top), *(part.strip() for part in rest)])
+    headers = Headers()
+    replaced = False
+    for name, value in response.headers:
+        if name.lower() in ("via", "v"):
+            if not replaced:
+                for item in vias:
+                    headers.add("Via", item)
+                replaced = True
+            continue
+        headers.add(name, value)
+    copy = Response(response.status_code, response.reason, headers, response.body)
+    copy.request = response.request
+    return copy
+
+
+@dataclass(slots=True)
+class _Exchange[T: (ClientTransactionMachine, ServerTransactionMachine)]:
+    """One live client or server transaction and its timer task."""
+
+    tx: T
+    remote: Address
+    inbox: asyncio.Queue[Response | None] = field(default_factory=asyncio.Queue)
+    wake: asyncio.Event = field(default_factory=asyncio.Event)
+    finished: bool = False  # the UAC already has its final response
+    # The ACK for each 2xx by To tag, re-sent when that 2xx is retransmitted;
+    # None while it is being built.
+    acks: dict[str | None, Request | None] = field(default_factory=dict)
+    error: TransportError | None = None  # raised by the waiting UAC instead
+
+
+class Opening[T: AbstractAsyncContextManager[Any]](Coroutine[Any, Any, T]):
+    """What ``ua.call()``, ``incoming.answer()`` and the managed handles return.
+
+    ``await`` it for the object, or ``async with`` it to get the object and
+    close it at the end, without ``async with await`` (as aiohttp does). It
+    is a coroutine, so ``asyncio.create_task(ua.call(...))`` works too.
+    """
+
+    __slots__ = ("_coroutine", "_value")
+    _value: T  # set by __aenter__
+
+    def __init__(self, coroutine: Coroutine[Any, Any, T]) -> None:
+        self._coroutine = coroutine
+
+    def __await__(self) -> Generator[Any, None, T]:
+        return self._coroutine.__await__()
+
+    def send(self, value: Any) -> Any:
+        return self._coroutine.send(value)
+
+    def throw(self, *args: Any) -> Any:
+        return self._coroutine.throw(*args)
+
+    def close(self) -> None:
+        self._coroutine.close()
+
+    async def __aenter__(self) -> T:
+        self._value = await self._coroutine
+        return await self._value.__aenter__()
+
+    async def __aexit__(self, *exc_info: Any) -> bool | None:
+        return await self._value.__aexit__(*exc_info)
+
+
+def opening[**P, T: AbstractAsyncContextManager[Any]](
+    method: Callable[P, Coroutine[Any, Any, T]],
+) -> Callable[P, Opening[T]]:
+    """Make an ``async def`` that returns a handle return an :class:`Opening`."""
+
+    @functools.wraps(method)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> Opening[T]:
+        return Opening(method(*args, **kwargs))
+
+    return wrapper

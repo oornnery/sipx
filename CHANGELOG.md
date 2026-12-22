@@ -4,6 +4,15 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev9`: the user agent. `sipx.AsyncUserAgent` is client and server on
+  one socket: `register()`, `options()`, `message()`, `request()`, `on()`
+  handlers, `call()` and `@on_call`, with `Call`, `IncomingCall`,
+  `Registration`, `Subscription` and `Transfer`. Covers Digest, early dialogs,
+  CANCEL, re-INVITE, UPDATE, INFO, hold and resume, PRACK, session timers,
+  SUBSCRIBE/NOTIFY, REFER, Replaces, identity headers, redirects and rport.
+  Not ported: TLS and `sips:` (refused with `TransportError`), DNS SRV
+  failover, the destination policy, STUN, outbound/GRUU, the blocking
+  `UserAgent` and the CLI.
 - `5.0.0.dev8`: `sipx.core.ext`, the sans-I/O side of the extensions: `prack`
   (RFC 3262), `timer` (RFC 4028), `events` (RFC 6665, sipfrag), `replaces`
   (RFC 3891), `identity` (RFC 3325, 3323, History-Info, Diversion), and new
