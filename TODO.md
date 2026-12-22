@@ -6,7 +6,6 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 ## Pending
 
 - [ ] #24 bug: an oversized number in a header stops the receive loop
-- [ ] #9 core: SDP offer/answer
 - [ ] #12 transport: UDP and TCP
 - [ ] #13 agent: settings, send, receive, REGISTER
 - [ ] #25 bug: CSeq out of step after a Digest retry inside a dialog
