@@ -48,8 +48,11 @@ class StreamFramer:
 
     @property
     def pending(self) -> int:
-        """Bytes buffered that do not yet form a complete message."""
-        return len(self._buffer)
+        """Bytes buffered that do not yet form a complete message.
+
+        A lone CRLF does not count: it is a pong, or half a ping.
+        """
+        return 0 if self._buffer == PONG else len(self._buffer)
 
     def feed(self, data: bytes) -> list[bytes]:
         """Add received bytes and return every message they complete.

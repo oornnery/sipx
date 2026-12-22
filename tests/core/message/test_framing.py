@@ -39,6 +39,13 @@ def test_keepalive_ping_and_pong() -> None:
     assert framer.feed(b"\r\n" + MESSAGE) == [MESSAGE]  # pong dropped
 
 
+def test_a_lone_pong_is_not_an_unfinished_message() -> None:
+    framer = StreamFramer()
+    assert framer.feed(b"\r\n") == []
+    assert framer.pending == 0
+    assert framer.feed(MESSAGE) == [MESSAGE]
+
+
 def test_missing_content_length() -> None:
     message = MESSAGE.replace(b"l: 5\r\n", b"")
     with pytest.raises(ParseError) as caught:

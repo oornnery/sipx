@@ -59,6 +59,8 @@ class TCPTransport(Transport):
         self._server: asyncio.Server | None = None
         # Writers whose unsent data was thrown away.
         self._aborted: weakref.WeakSet[asyncio.StreamWriter] = weakref.WeakSet()
+        # Writers we ping: what comes back on them are pongs.
+        self._pinging: weakref.WeakSet[asyncio.StreamWriter] = weakref.WeakSet()
 
     async def open(self) -> Self:
         """Listen on :attr:`local` when one was given; ``async with`` calls it.
@@ -144,6 +146,8 @@ class TCPTransport(Transport):
         writer = self._writers.get(remote)
         if writer is None:  # the reader saw the peer close before we resumed
             raise TransportError("connection closed by the peer")
+        if data == PING:
+            self._pinging.add(writer)
         try:
             await self._write(writer, data)
         except OSError as exc:
@@ -198,13 +202,16 @@ class TCPTransport(Transport):
                         pings += 1
                     else:
                         await self._queue.put(Packet(frame, remote, self.name))
-                if pings:
+                # Two pongs in a row read as one ping: never answer those.
+                if pings and writer not in self._pinging:
                     # One write: one per ping makes the unsent buffer quadratic.
                     await self._write(writer, PONG * pings)
                 if frames:
                     deadline = loop.time() + seconds if framer.pending else None
                 elif framer.pending and deadline is None:
                     deadline = loop.time() + seconds
+                elif not framer.pending and writer in self._pinging:
+                    deadline = None  # a pong answers as well as a message
         except ParseError, OSError, TimeoutError:
             pass  # bad framing, a broken socket or a stalled peer: drop it
         finally:

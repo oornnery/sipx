@@ -85,6 +85,33 @@ async def test_tcp_ping_gets_pong() -> None:
         writer.close()
 
 
+@pytest.mark.parametrize("pongs", [1, 2])
+async def test_tcp_pongs_keep_the_connection_and_get_no_answer(pongs: int) -> None:
+    received = bytearray()
+    done = asyncio.Event()
+
+    async def registrar(reader, writer) -> None:
+        await reader.readexactly(4)  # our ping
+        for _ in range(pongs):
+            writer.write(b"\r\n")
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(1.2)  # past the message deadline
+        writer.write(MESSAGE)
+        received.extend(await reader.read())
+        writer.close()
+        done.set()
+
+    server = await asyncio.start_server(registrar, *LOCAL)
+    remote = server.sockets[0].getsockname()[:2]
+    async with server, TCPTransport(limits=Limits(max_stream_message_seconds=1)) as ua:
+        await ua.send(b"\r\n\r\n", remote)
+        assert (await receive(ua)).data == MESSAGE
+        await ua.close()
+        async with asyncio.timeout(2):
+            await done.wait()
+    assert received == b""  # two pongs are not a ping
+
+
 async def test_tcp_bad_framing_closes_connection() -> None:
     async with TCPTransport() as server:
         await server.listen(LOCAL)
