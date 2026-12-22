@@ -12,6 +12,7 @@
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-22 | `uv run task check` (5.0.0.dev8) | pass | ext: 73 tests; full suite passes with ruff and ty clean. |
 | 2026-12-22 | `uv run task check` (5.0.0.dev7) | pass | media: 106 tests (RTP, RTCP, codec, DTMF, session on loopback). |
 | 2026-12-22 | `uv run task check` (5.0.0.dev6) | pass | transport: 18 tests on loopback; full suite 330 tests, coverage 92%. |
 | 2026-12-22 | `uv run task check` (5.0.0.dev4) | pass | 34 tests in auth, with the non-ASCII regressions. |

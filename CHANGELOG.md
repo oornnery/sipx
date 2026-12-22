@@ -4,6 +4,12 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev8`: `sipx.core.ext`, the sans-I/O side of the extensions: `prack`
+  (RFC 3262), `timer` (RFC 4028), `events` (RFC 6665, sipfrag), `replaces`
+  (RFC 3891), `identity` (RFC 3325, 3323, History-Info, Diversion), and new
+  `presence` (PIDF, RFC 3863), `dialoginfo` (BLF, RFC 4235) and `publication`
+  (RFC 3903 headers). XML bodies refuse any DOCTYPE. Numbers read from a peer
+  are bounded before `int()`. The agent does not use them yet.
 - `5.0.0.dev7`: media. `sipx.core.rtp` (RTP packets, jitter buffer, receive
   statistics, RTCP SR/RR/SDES/BYE), `sipx.core.codec` (G.711), `sipx.core.dtmf`
   (RFC 4733) and `sipx.core.media`, sans-I/O; `sipx.rtp.RtpSession` sends and
