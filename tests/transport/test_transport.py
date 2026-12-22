@@ -105,6 +105,17 @@ async def test_tcp_connect_refused() -> None:
             await client.send(MESSAGE, closed_port)
 
 
+async def test_tcp_send_on_a_connection_already_gone(monkeypatch) -> None:
+    async with TCPTransport() as client:
+
+        async def dropped(remote):  # the reader dropped it before send resumed
+            return remote
+
+        monkeypatch.setattr(client, "connect", dropped)
+        with pytest.raises(TransportError):
+            await client.send(MESSAGE, ("127.0.0.1", 9))
+
+
 async def test_connect_timeout_regression_issue_6(monkeypatch) -> None:
     """A stalled connect must fail within connect_timeout."""
     attempts = 0

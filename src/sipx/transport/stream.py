@@ -141,7 +141,9 @@ class TCPTransport(Transport):
             TransportError: the connection failed or broke.
         """
         await self.connect(remote)
-        writer = self._writers[remote]
+        writer = self._writers.get(remote)
+        if writer is None:  # the reader saw the peer close before we resumed
+            raise TransportError("connection closed by the peer")
         try:
             await self._write(writer, data)
         except OSError as exc:
