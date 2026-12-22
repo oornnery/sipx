@@ -318,7 +318,7 @@ class Uas:
                 timers.cancel()  # a hook raised: no final, so no timer ends it
                 forget()
             if incoming is not None:
-                incoming._sent.set_result(sent)
+                incoming._done(sent)
             replaced = self._replacing.pop(key, None)
             if replaced is not None and sent is not None and sent.is_success:
                 self.spawn(self._end_replaced(replaced))
@@ -424,7 +424,7 @@ class Uas:
             if refused is not None:
                 return refused
         if method == "BYE" and dialog is not None and "BYE" not in self._handlers:
-            self._end_dialog(dialog)
+            self._end_dialog(dialog, "remote", request.headers.get("Reason", "BYE"))
             return Response.for_request(request, 200)
         too_small = self._interval_too_small(request)
         if too_small is not None:
@@ -457,7 +457,8 @@ class Uas:
             except SipError, ValueError, TypeError:
                 return Response.for_request(request, 500, to_tag=to_tag)
             if method == "BYE" and dialog is not None and response.is_success:
-                self._end_dialog(dialog)  # wakes Call.wait() too (§15.1.2)
+                why = request.headers.get("Reason", "BYE")
+                self._end_dialog(dialog, "remote", why)  # wakes wait() (§15.1.2)
             return response
         if method == "OPTIONS":
             return Response.for_request(
@@ -639,7 +640,7 @@ class Uas:
         """BYE the dialog an answered INVITE with Replaces took over."""
         if dialog.state != "terminated":
             with contextlib.suppress(SipError):
-                await self._bye(dialog)
+                await self._bye(dialog, why="replaced")
 
     def _prack_received(self: AsyncUserAgent, prack: Request) -> Response:
         """Match a PRACK to the reliable provisional it acknowledges."""
@@ -667,7 +668,7 @@ class Uas:
             self._drop_early(cancel.call_id)
             incoming = self._incoming.get((branch, sent_by, "INVITE"))
             if incoming is not None:
-                incoming._cancel(terminated)
+                incoming._cancel(terminated, cancel.headers.get("Reason", "CANCEL"))
         return Response.for_request(cancel, 200)
 
     def _accept_invite(
@@ -722,7 +723,7 @@ class Uas:
             self._acks.pop(dialog.id, None)
         # No ACK within 64*T1: the session is not up, so end it (§13.3.1.4).
         with contextlib.suppress(SipError):
-            await self._bye(dialog)
+            await self._bye(dialog, by="timeout", why="no ACK")
 
     def _allow(self: AsyncUserAgent) -> str:
         return ", ".join(sorted(_BUILTIN_METHODS | self._handlers.keys()))

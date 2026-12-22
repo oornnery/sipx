@@ -38,7 +38,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Iterable
-from typing import TYPE_CHECKING, Any, Protocol, Self
+from typing import TYPE_CHECKING, Any, Protocol, Self, cast
 
 from sipx.core.dialog import Dialog, dialog_id_of
 from sipx.core.dtmf import DTMF_RELAY, dtmf_relay
@@ -52,6 +52,7 @@ from sipx.core.errors import (
 from sipx.core.message import Request, Response, new_tag
 from sipx.core.message.headers import HeaderInput, Headers
 from sipx.core.message.uri import URI, NameAddress
+from sipx.core.report import CallReport, EndedBy
 from sipx.core.sdp import Codec, negotiate_audio, parse_sdp
 from sipx.core.transaction import server_key
 from sipx.helpers import _SDP, _encode, _is_sdp, opening
@@ -109,6 +110,7 @@ class Call:
             offer :meth:`on_offer` answers; ``b""`` when there is none.
         media: the :class:`MediaSession` the call was set up with, or
             ``None`` when it was set up with SDP bytes.
+        report: the :class:`CallReport`, ``None`` until the call ends.
     """
 
     def __init__(
@@ -118,6 +120,8 @@ class Call:
         request: Request,
         response: Response,
         remote_sdp: bytes,
+        *,
+        started: float,
     ) -> None:
         self.dialog = dialog
         self.request = request
@@ -130,10 +134,27 @@ class Call:
         self._received: list[str] = []  # digits that arrived together, in order
         self._on_offer: OfferHandler | None = None
         self._on_refer: ReferHandler | None = None
+        self.report: CallReport | None = None
+        self._answered_at = asyncio.get_running_loop().time()
+        self._setup = self._answered_at - started
         if dialog.state == "terminated":
-            self._ended.set()
+            self._finish("remote", "BYE")  # the peer's BYE beat this object
         else:
             ua._calls[dialog.id] = self
+
+    def _finish(self, by: EndedBy, why: str) -> None:
+        """Write the report and wake :meth:`wait`; the first end counts."""
+        if self.report is None:
+            self.report = CallReport(
+                status_code=self.response.status_code,
+                reason=self.response.reason,
+                setup_seconds=self._setup,
+                answered_at=self._answered_at,
+                ended_at=asyncio.get_running_loop().time(),
+                ended_by=by,
+                end_reason=why,
+            )
+            self._ended.set()
 
     def on_offer(self, handler: OfferHandler) -> OfferHandler:
         """Decorator: answer the peer's re-INVITE and UPDATE offers.
@@ -186,9 +207,11 @@ class Call:
         """``True`` once either side sent BYE or the dialog failed."""
         return self._ended.is_set()
 
-    async def wait(self) -> None:
-        """Return when the call ends: a BYE either way, a 481, or the session timer."""
+    async def wait(self) -> CallReport:
+        """Return :attr:`report` when the call ends: a BYE either way, a 481,
+        or the session timer."""
         await self._ended.wait()
+        return cast("CallReport", self.report)
 
     async def bye(
         self, *, headers: HeaderInput = (), body: bytes | str = b""
@@ -368,6 +391,9 @@ class IncomingCall:
         replaces: the dialog this call takes over when the INVITE carries
             Replaces (an attended transfer, RFC 3891); answering it ends
             that dialog with BYE. ``None`` for an ordinary call.
+        report: the :class:`CallReport` of a call that was refused or
+            cancelled; ``None`` otherwise (an answered one reports on
+            :attr:`Call.report`).
     """
 
     def __init__(self, ua: AsyncUserAgent, request: Request) -> None:
@@ -376,7 +402,9 @@ class IncomingCall:
         self.replaces = ua._replacing.get(server_key(request))
         self._ua = ua
         self._cancelled = asyncio.Event()
+        self.report: CallReport | None = None
         loop = asyncio.get_running_loop()
+        self._started = loop.time()
         self._final: asyncio.Future[Response] = loop.create_future()
         # The final response as sent (after _accept_invite), None if it was not.
         self._sent: asyncio.Future[Response | None] = loop.create_future()
@@ -573,7 +601,7 @@ class IncomingCall:
         if dialog is None:
             raise DialogError("the 2xx created no dialog")
         remote = self.request.body if _is_sdp(self.request) else b""
-        return Call(self._ua, dialog, self.request, sent, remote)
+        return Call(self._ua, dialog, self.request, sent, remote, started=self._started)
 
     async def _run(self, handler: Callable[[IncomingCall], Awaitable[object]]) -> None:
         """Run the application's handler; answer for it if it does not."""
@@ -588,8 +616,28 @@ class IncomingCall:
         if not self._final.done():
             self._final.set_result(self.response(status_code))
 
-    def _cancel(self, terminated: Response) -> None:
+    def _done(self, sent: Response | None) -> None:
+        """The transaction has its final response; ``None`` if ours was not sent."""
+        if sent is not None and not sent.is_success:
+            why = sent.headers.get("Reason", f"{sent.status_code} {sent.reason}")
+            self._refused(sent, "local", why)
+        self._sent.set_result(sent)
+
+    def _refused(self, final: Response, by: EndedBy, why: str) -> None:
+        now = asyncio.get_running_loop().time()
+        self.report = CallReport(
+            status_code=final.status_code,
+            reason=final.reason,
+            setup_seconds=now - self._started,
+            answered_at=None,
+            ended_at=now,
+            ended_by=by,
+            end_reason=why,
+        )
+
+    def _cancel(self, terminated: Response, why: str) -> None:
         """A CANCEL arrived and the INVITE got ``terminated`` (487)."""
+        self._refused(terminated, "remote", why)
         self._cancelled.set()
         if not self._final.done():
             self._final.set_result(terminated)

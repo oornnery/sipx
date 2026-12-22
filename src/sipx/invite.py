@@ -32,6 +32,7 @@ from sipx.core.errors import (
     ParseError,
     SipError,
     SipTimeoutError,
+    StatusError,
     TransactionError,
     TransportError,
 )
@@ -40,6 +41,7 @@ from sipx.core.ext.prack import make_prack
 from sipx.core.message import Request, Response, option_tags
 from sipx.core.message.headers import CSeq, HeaderInput, Headers
 from sipx.core.message.uri import URI, NameAddress
+from sipx.core.report import CallReport, EndedBy
 from sipx.core.sdp import (
     Direction,
     answer_update,
@@ -99,6 +101,7 @@ class Calls:
         cancelled and the 487 is returned; an answer that comes too late is
         ended with BYE and raises :class:`SipTimeoutError`.
         """
+        started = asyncio.get_running_loop().time()
         fields = Headers(headers)
         encoded = _encode(body)
         if encoded and "Content-Type" not in fields:
@@ -144,8 +147,9 @@ class Calls:
                     dialog = Dialog.from_uac(response.request, response)
                 else:
                     dialog.receive_response(response)
-            except DialogError:  # no usable Contact: the call cannot go on
+            except DialogError as error:  # no usable Contact: the call cannot go on
                 await self._end_fork(response.request, response, early)
+                error.report = _failed(error, started, response)
                 raise
             self.dialogs[dialog.id] = dialog
             if _is_sdp(request):
@@ -153,8 +157,9 @@ class Calls:
             if ack:
                 try:
                     await self._ack(response)
-                except TransportError:  # the callee cannot be reached: no call
-                    self._end_dialog(dialog)
+                except TransportError as error:  # the callee cannot be reached
+                    self._end_dialog(dialog, "error", "the ACK could not be sent")
+                    error.report = _failed(error, started, response)
                     raise
             self._timer_from_response(dialog, response)
         return response
@@ -182,24 +187,38 @@ class Calls:
                 ``error.response``, with the 1xx in its ``history``.
             SipTimeoutError: nobody answered at all.
             ParseError: the session refused the answer; the call got a BYE.
+
+        Each of these errors has the call's :class:`CallReport` in
+        ``error.report``.
         """
         if isinstance(sdp, bytes | str):
             media, offer = None, sdp
         else:
             media, offer = sdp, sdp.offer(self._public_address()[0])
-        response = await self._invite(uri, headers=headers, body=offer, timeout=timeout)
-        response.raise_for_status()
+        started = asyncio.get_running_loop().time()
+        response = None
+        try:
+            response = await self._invite(
+                uri, headers=headers, body=offer, timeout=timeout
+            )
+            response.raise_for_status()
+            dialog = self._dialog_for(response)  # gone if a BYE came at once
+        except SipError as error:
+            error.report = error.report or _failed(error, started, response)
+            raise
         request = response.request
         if request is None:
             raise TransactionError("the 2xx has no request")
         remote = response.body if _is_sdp(response) else b""
-        call = Call(self, self._dialog_for(response), request, response, remote)
+        call = Call(self, dialog, request, response, remote, started=started)
         call._on_offer, call.media = on_offer, media
         if media is not None:
             try:
                 media.accept(remote)
-            except ParseError:
-                await call.bye()
+            except ParseError as error:
+                with contextlib.suppress(SipError):  # the refusal is the error
+                    await self._bye(dialog, by="error", why="SDP answer refused")
+                error.report = call.report
                 raise
         return call
 
@@ -252,11 +271,14 @@ class Calls:
         *,
         headers: HeaderInput = (),
         body: bytes | str = b"",
+        by: EndedBy = "local",
+        why: str = "",
     ) -> Response:
         """End the dialog the 2xx ``response`` created (RFC 3261 §15).
 
         ``headers`` and ``body`` go into the BYE, for example a Reason
         header (RFC 3326) or an encapsulated ISUP REL (SIP-I, RFC 3204).
+        ``by`` and ``why`` are for the call's :class:`CallReport`.
         """
         dialog = (
             response_or_dialog
@@ -264,7 +286,7 @@ class Calls:
             else self._dialog_for(response_or_dialog)
         )
         request = dialog.create_request("BYE", headers=headers, body=_encode(body))
-        self._end_dialog(dialog)
+        self._end_dialog(dialog, by, why or request.headers.get("Reason", "BYE"))
         return await self.send(request)
 
     async def _reinvite(
@@ -417,10 +439,10 @@ class Calls:
             if call is not None and _is_sdp(response):
                 call._renegotiate(encoded, response.body, local_is_offerer=True)
         elif response.status_code == 481:
-            self._end_dialog(dialog)
+            self._end_dialog(dialog, "error", f"481 {response.reason}")
         elif response.status_code == 408:
             with contextlib.suppress(SipError):
-                await self._bye(dialog)
+                await self._bye(dialog, by="timeout", why=f"408 {response.reason}")
         return response
 
     async def _ack_answer(
@@ -642,7 +664,7 @@ class Calls:
             await asyncio.sleep(session_timer.expiry_delay(delta))
         if dialog.state != "terminated":
             with contextlib.suppress(SipError):
-                await self._bye(dialog)
+                await self._bye(dialog, by="timeout", why="session timer expired")
 
     def _on_early(self: AsyncUserAgent, request: Request, response: Response) -> None:
         """Track the early dialog a 1xx creates and PRACK it if reliable."""
@@ -688,7 +710,9 @@ class Calls:
             return response_or_dialog
         return self._dialog_for(response_or_dialog)
 
-    def _end_dialog(self: AsyncUserAgent, dialog: Dialog) -> None:
+    def _end_dialog(
+        self: AsyncUserAgent, dialog: Dialog, by: EndedBy, why: str
+    ) -> None:
         dialog.terminate()
         self.dialogs.pop(dialog.id, None)
         self._sdp.pop(dialog.id, None)
@@ -698,4 +722,27 @@ class Calls:
             transfer._dialog_ended()
         call = self._calls.pop(dialog.id, None)
         if call is not None:
-            call._ended.set()
+            call._finish(by, why)
+
+
+def _failed(
+    error: SipError, started: float, final: Response | None = None
+) -> CallReport:
+    """The report of a call that could not be set up; ``final`` is its answer."""
+    now = asyncio.get_running_loop().time()
+    status = None if final is None else final.status_code
+    why = str(error)
+    by: EndedBy = "timeout" if isinstance(error, SipTimeoutError) else "error"
+    if isinstance(error, StatusError):
+        why = error.response.headers.get("Reason", f"{status} {error.response.reason}")
+        # 487 answers the CANCEL this side sent when the ringing took too long.
+        by = "timeout" if status in (408, 487) else "remote"
+    return CallReport(
+        status_code=status,
+        reason="" if final is None else final.reason,
+        setup_seconds=now - started,
+        answered_at=None,
+        ended_at=now,
+        ended_by=by,
+        end_reason=why,
+    )
