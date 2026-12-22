@@ -379,7 +379,6 @@ class Calls:
             finally:
                 self._offering.discard(dialog.id)
                 self._rseq.forget(dialog.id.call_id)  # RSeqs start over per INVITE
-            sent = response.request or request
             if method == "INVITE":
                 if response.is_success and not encoded and _is_sdp(response):
                     # No offer sent: the 2xx carries one, the ACK the answer.
@@ -397,8 +396,11 @@ class Calls:
             await asyncio.sleep(random.uniform(low, high))
         if response.is_success:
             self._timer_from_response(dialog, response)
-        if response.is_success and encoded and _is_sdp(sent):
+        if response.is_success and encoded and _is_sdp(response.request or request):
             self._sdp[dialog.id] = encoded
+            call = self._calls.get(dialog.id)
+            if call is not None and _is_sdp(response):
+                call._renegotiate(encoded, response.body, local_is_offerer=True)
         elif response.status_code == 481:
             self._end_dialog(dialog)
         elif response.status_code == 408:
@@ -427,9 +429,14 @@ class Calls:
                     call.remote_sdp = offer
                     return body, True
             elif ours is not None:
-                previous = parse_sdp(ours, limits=limits)
-                answer = answer_update(previous, parse_sdp(offer, limits=limits))
-                return answer.to_bytes(), True
+                updated = answer_update(
+                    parse_sdp(ours, limits=limits),
+                    parse_sdp(offer, limits=limits),
+                    codecs=call._codecs if call else None,
+                ).to_bytes()
+                if call is not None:
+                    call._renegotiate(offer, updated, local_is_offerer=False)
+                return updated, True
         try:
             offered = parse_sdp(offer, limits=limits)
         except ParseError:

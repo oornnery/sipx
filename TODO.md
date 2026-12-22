@@ -8,7 +8,6 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 - [ ] #13 agent: settings, send, receive, REGISTER
 - [ ] #28 bug: smaller protocol gaps in the agent
 - [ ] #14 agent: calls
-- [ ] #23 bug: an answer to a re-INVITE ignores the offer
 - [ ] #15 agent: OPTIONS, MESSAGE, INFO and SIP trace
 - [ ] #17 extensions: PRACK and session timers
 - [ ] #18 extensions: SUBSCRIBE/NOTIFY, presence, BLF, PUBLISH
@@ -19,6 +18,7 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Done
 
+- [x] #23 the media follows a re-INVITE (5.0.0.dev13)
 - [x] #26 a timed-out call keeps retransmitting the INVITE (5.0.0.dev12)
 - [x] #25 CSeq after a Digest retry inside a dialog (5.0.0.dev11)
 - [x] #24 an oversized number stops the receive loop (5.0.0.dev10)

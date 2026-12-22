@@ -354,6 +354,11 @@ class Uas:
             late = self._late_answers.pop(dialog.id, None)
             if late is not None and not late.done():
                 late.set_result(request.body if _is_sdp(request) else b"")
+            call = self._calls.get(dialog.id)
+            ours = self._sdp.get(dialog.id)
+            if late is None and event and call and ours and _is_sdp(request):
+                # Our 2xx to a re-INVITE without SDP made the offer.
+                call._renegotiate(ours, request.body, local_is_offerer=True)
 
     async def _answer(self: AsyncUserAgent, request: Request) -> Response:
         """Run the handler for ``request`` or the built-in default."""
@@ -561,14 +566,18 @@ class Uas:
             return Response.for_request(request, 488)
         else:
             limits = self.settings.limits
+            call = self._calls.get(dialog.id)
             try:
                 answer = answer_update(
                     parse_sdp(ours, limits=limits),
                     parse_sdp(request.body, limits=limits),
+                    codecs=call._codecs if call else None,
                 )
             except ParseError:
                 return Response.for_request(request, 488)
             body = answer.to_bytes()
+            if call is not None:
+                call._renegotiate(request.body, body, local_is_offerer=False)
         return Response.for_request(
             request, 200, headers=[("Content-Type", _SDP)], body=body
         )

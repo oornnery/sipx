@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, Protocol, Self
 
@@ -51,6 +52,7 @@ from sipx.core.errors import (
 from sipx.core.message import Request, Response, new_tag
 from sipx.core.message.headers import HeaderInput, Headers
 from sipx.core.message.uri import URI, NameAddress
+from sipx.core.sdp import Codec, negotiate_audio, parse_sdp
 from sipx.core.transaction import server_key
 from sipx.helpers import _SDP, _encode, _is_sdp, opening
 
@@ -60,6 +62,8 @@ if TYPE_CHECKING:
     from sipx.settings import OfferHandler
 
 type ReferHandler = Callable[[IncomingRefer], Awaitable[object]]
+
+_LOGGER = logging.getLogger("sipx")
 
 
 class MediaSession(Protocol):
@@ -137,7 +141,8 @@ class Call:
         ``handler`` gets the offered SDP and returns the answer; raising
         :class:`SipError` or :class:`ValueError` refuses it with ``488``.
         Without a handler an offer is answered from this side's last SDP,
-        which mirrors hold and resume (RFC 6337 §5.3).
+        which mirrors hold and resume (RFC 6337 §5.3), and :attr:`media`
+        follows it; with one, moving the media is the handler's job.
         """
         self._on_offer = handler
         return handler
@@ -312,6 +317,33 @@ class Call:
         return await self._ua._refer(
             self.dialog, target, replaces=dialog, headers=headers
         )
+
+    @property
+    def _codecs(self) -> tuple[Codec | str, ...] | None:
+        """The codecs the media session takes in a re-offer, if it says."""
+        return getattr(self.media, "codecs", None)
+
+    def _renegotiate(
+        self, offer: bytes, answer: bytes, *, local_is_offerer: bool
+    ) -> None:
+        """Point the media session at what a re-offer agreed (RFC 3264 §8)."""
+        media: Any = self.media
+        if not hasattr(media, "configure"):
+            return
+        limits = self._ua.settings.limits
+        try:
+            agreed = negotiate_audio(
+                parse_sdp(offer, limits=limits),
+                parse_sdp(answer, limits=limits),
+                local_is_offerer=local_is_offerer,
+            )
+            if agreed is None:  # audio was refused or turned off
+                media.direction = "inactive"
+            else:
+                media.configure(agreed)
+        except (ParseError, ValueError) as error:
+            # The 2xx is out already; the media stays where it was.
+            _LOGGER.warning("the media did not follow the re-offer: %s", error)
 
     def _track(self, response: Response) -> Response:
         if response.is_success and _is_sdp(response):

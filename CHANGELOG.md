@@ -4,6 +4,9 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev13`: the media session of a call follows a re-INVITE or UPDATE from
+  either side: new address, codec and direction. `RtpSession` sends nothing
+  while the peer holds the call (`recvonly`, `inactive` or `c=0.0.0.0`).
 - `5.0.0.dev12`: an INVITE that timed out or whose task was cancelled is no
   longer sent again; a late provisional gets a CANCEL and a late 2xx an ACK
   and a BYE.

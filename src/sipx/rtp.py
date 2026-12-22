@@ -187,7 +187,11 @@ class RtpSession:
         self._relatch = self.latch  # restored by configure() for a new address
         self._sdp_remote = remote
         self.direction: Direction = "sendrecv"
-        """Local direction of the last :meth:`configure`; sending is not gated."""
+        """Local direction of the last :meth:`configure`. With ``recvonly`` or
+        ``inactive`` (the peer holds the call) what is sent goes nowhere."""
+        self.codecs: tuple[Codec | str, ...] = tuple(_STATIC)
+        """The codecs of the last :meth:`offer` or :meth:`answer`."""
+        self._previous: Address | None = None  # where the peer moved away from
         self.ssrc = secrets.randbits(32)
         self.stats = ReceiveStats(clock_rate=SAMPLE_RATE)
         self.sent_packets = 0
@@ -256,6 +260,7 @@ class RtpSession:
         """
         remote = (negotiated.remote_address, negotiated.remote_port)
         if remote != self._sdp_remote:
+            self._previous = self.remote if self._relatch else None
             self.remote = self._sdp_remote = remote
             self.latch = self._relatch
             self._rtcp_remote = None
@@ -276,6 +281,7 @@ class RtpSession:
         """
         port = self.local_address[1]
         options.setdefault("telephone_event", self._dtmf_event)
+        self.codecs = options["codecs"] = tuple(options.get("codecs", _STATIC))
         self._offer = create_audio_offer(self._media_address(address), port, **options)
         return self._offer.to_bytes()
 
@@ -309,6 +315,7 @@ class RtpSession:
         offered = parse_sdp(offer)
         port = self.local_address[1]
         options.setdefault("telephone_event", self._dtmf_event is not None)
+        self.codecs = options["codecs"] = tuple(options.get("codecs", _STATIC))
         answer = create_audio_answer(
             offered, self._media_address(address), port, **options
         )
@@ -458,6 +465,13 @@ class RtpSession:
             self._packet(self.telephone_event, end.to_bytes())
         self._timestamp = (self._timestamp + total) & 0xFFFFFFFF
 
+    @property
+    def _held(self) -> bool:
+        """The peer wants no media: by direction, or by the older ``c=0.0.0.0``
+        (RFC 3264 §8.4)."""
+        host = self._sdp_remote[0] if self._sdp_remote else None
+        return self.direction in ("recvonly", "inactive") or host == "0.0.0.0"
+
     def _packet(
         self, payload_type: int, payload: bytes, *, marker: bool = False
     ) -> RtpPacket:
@@ -467,7 +481,10 @@ class RtpSession:
             payload_type, self._sequence, self._timestamp, self.ssrc, payload, marker
         )
         data = packet.to_bytes()
-        self._socket.sendto(data, self.remote)
+        socket = self._socket
+        if self._held:
+            return packet
+        socket.sendto(data, self.remote)
         self._sequence = (self._sequence + 1) & 0xFFFF
         self.sent_packets += 1
         self.sent_octets += len(payload)
@@ -579,9 +596,10 @@ class RtpSession:
         except ParseError:
             self.parse_errors += 1
             return
-        if self.latch:
-            self.remote, self.latch = source, False
-        elif source != self.remote:
+        # Packets still on their way from the old address must not win it back.
+        if self.latch and source != self._previous:
+            self.remote, self.latch, self._previous = source, False, None
+        elif source not in (self.remote, self._previous):
             return  # shortcut: strict source match, relax if peers send from other ports
         if self.on_packet is not None:
             self.on_packet(packet)
