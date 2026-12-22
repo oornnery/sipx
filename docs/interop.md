@@ -38,12 +38,14 @@ export SIPX_PASSWORD=<LAB_PASSWORD_1001>
 uv run python examples/register.py
 uv run python examples/options.py sip:600@127.0.0.1
 uv run python examples/trace.py sip:600@127.0.0.1
-uv run python examples/call.py sip:600@127.0.0.1 --hold
+uv run python examples/call.py sip:600@127.0.0.1 --dtmf 123 --hold
 uv run python examples/call.py sip:700@127.0.0.1 --dtmf 42#
 uv run python examples/presence.py watch sip:1002@127.0.0.1 presence
 uv run python examples/presence.py watch sip:1002@127.0.0.1 dialog
 uv run --with sounddevice python examples/soundcard.py sip:600@127.0.0.1
 ```
+
+Asterisk's echo hangs up on `#`, so the held call sends digits without it.
 
 A call between the two users: start the answering side as `1002`, then call it
 from the `1001` shell.

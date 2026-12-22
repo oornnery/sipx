@@ -12,6 +12,7 @@
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-22 | interop lab, `docs/interop.md` (5.0.0) | pass | Asterisk 22.12: register, OPTIONS (UDP, TCP), echo call with hold/resume, DTMF call, presence, BLF, user-to-user call, transfer, `sipx` CLI over TCP; SIPp uas.xml and uac.xml |
 | 2026-12-22 | `uv run task check` (5.0.0.dev24) | pass | ruff, ty, 700 tests; `uv build` builds wheel and sdist. |
 | 2026-12-22 | `uv run task check` (5.0.0.dev9) | pass | agent: 107 tests with two agents on loopback; full suite 569 tests, coverage 92%. |
 | 2026-12-22 | `uv run task check` (5.0.0.dev8) | pass | ext: 73 tests; full suite passes with ruff and ty clean. |
