@@ -4,6 +4,9 @@
 
 A rebuild. The API of 4.0.0 is gone; a migration note comes with the release.
 
+- `5.0.0.dev10`: no packet can stop the agent from receiving. The receive loop
+  logs an exception (`sipx` logger) and goes on, a peer's oversized number is
+  ignored, and past `Limits.max_server_transactions` new requests get `503`.
 - `5.0.0.dev9`: the user agent. `sipx.AsyncUserAgent` is client and server on
   one socket: `register()`, `options()`, `message()`, `request()`, `on()`
   handlers, `call()` and `@on_call`, with `Call`, `IncomingCall`,

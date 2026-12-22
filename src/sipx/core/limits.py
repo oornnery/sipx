@@ -55,6 +55,10 @@ class Limits:
     connection opens, and to finish each message once it starts one; a
     connection that does not is closed."""
 
+    max_server_transactions: int = 10_000
+    """Most received requests the agent keeps a transaction for at once; past
+    that a new request is answered ``503 Service Unavailable``."""
+
     max_sdp_lines: int = 1024
     """Most lines in one SDP body."""
 

@@ -41,7 +41,15 @@ from sipx.core.sdp import (
     reject_offer,
 )
 from sipx.core.transaction import ClientTransactionMachine, client_key, server_key
-from sipx.helpers import _SDP, _allows, _encode, _Exchange, _is_sdp, opening
+from sipx.helpers import (
+    _SDP,
+    _allows,
+    _encode,
+    _Exchange,
+    _is_sdp,
+    _seconds,
+    opening,
+)
 
 if TYPE_CHECKING:
     from sipx.agent import AsyncUserAgent
@@ -100,13 +108,13 @@ class Calls:
             response = await self.send(
                 request, timeout=timeout or self.settings.invite_timeout
             )
-            minimum = response.headers.get("Min-SE", "").split(";")[0].strip()
-            if response.status_code == 422 and minimum.isdecimal():
+            minimum = _seconds(response.headers.get("Min-SE", "").split(";")[0])
+            if response.status_code == 422 and minimum is not None:
                 sent = response.request or request
                 fields = Headers(request.headers)
                 fields.replace("CSeq", str(CSeq(sent.cseq.number + 1, "INVITE")))
-                fields.replace("Session-Expires", minimum)
-                fields.replace("Min-SE", minimum)
+                fields.replace("Session-Expires", str(minimum))
+                fields.replace("Min-SE", str(minimum))
                 request = Request("INVITE", request.uri, fields, request.body)
                 response = await self.send(
                     request, timeout=timeout or self.settings.invite_timeout

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import random
 import secrets
 from typing import TYPE_CHECKING
@@ -54,7 +55,7 @@ from sipx.core.sdp import answer_update, parse_sdp
 from sipx.core.transaction import ServerTransactionMachine, client_key, server_key
 from sipx.helpers import _SDP, _encode, _Exchange, _is_sdp, _with_received
 from sipx.managed import IncomingRefer
-from sipx.transport import Address
+from sipx.transport import Address, Packet
 
 if TYPE_CHECKING:
     from sipx.agent import AsyncUserAgent
@@ -66,6 +67,8 @@ if TYPE_CHECKING:
 _BUILTIN_METHODS = frozenset(
     {"ACK", "BYE", "CANCEL", "INVITE", "OPTIONS", "PRACK", "REFER", "UPDATE"}
 )
+_BUSY_RETRY_AFTER = "5"  # seconds, on the 503 of an agent at its limit
+_LOGGER = logging.getLogger("sipx")
 
 
 def _reply(request: Request, value: Reply, to_tag: str | None) -> Response:
@@ -172,18 +175,25 @@ class Uas:
         while True:
             packet = await transport.receive()
             try:
-                message = parse_message(
-                    packet.data, transport=packet.transport, limits=self.settings.limits
-                )
-            except ParseError as error:
-                answer = bad_request(packet.data, error, limits=self.settings.limits)
-                if answer is not None:  # 400 (or 513) straight back, no transaction
-                    self.spawn(transport.send(answer.to_bytes(), packet.remote))
-                continue
-            if isinstance(message, Response):
-                self._on_response(message)
-            else:
-                self.spawn(self._on_request(message, packet.remote))
+                self._on_packet(packet)
+            except Exception:  # one packet must never end the loop
+                _LOGGER.exception("could not handle a received packet")
+
+    def _on_packet(self: AsyncUserAgent, packet: Packet) -> None:
+        limits = self.settings.limits
+        try:
+            message = parse_message(
+                packet.data, transport=packet.transport, limits=limits
+            )
+        except ParseError as error:
+            answer = bad_request(packet.data, error, limits=limits)
+            if answer is not None:  # 400 (or 513) straight back, no transaction
+                self.spawn(self.transport.send(answer.to_bytes(), packet.remote))
+            return
+        if isinstance(message, Response):
+            self._on_response(message)
+        else:
+            self._on_request(message, packet.remote)
 
     def _on_response(self: AsyncUserAgent, response: Response) -> None:
         exchange = self._client_exchanges.get(client_key(response))
@@ -197,13 +207,10 @@ class Uas:
         actions = exchange.tx.receive(response, loop.time())
         self.spawn(self._perform(exchange, actions))
 
-    async def _on_request(
-        self: AsyncUserAgent, request: Request, source: Address
-    ) -> None:
-        loop = asyncio.get_running_loop()
+    def _on_request(self: AsyncUserAgent, request: Request, source: Address) -> None:
+        """Match ``request`` to its transaction, or start one if there is room."""
         if request.method == "ACK":
-            await self._emit("incoming_request", request)
-            self._on_ack(request)
+            self.spawn(self._on_ack(request))
             return
         try:
             key = server_key(request)
@@ -211,14 +218,47 @@ class Uas:
             return
         exchange = self._server_exchanges.get(key)
         if exchange is not None:  # a retransmission
-            await self._perform(exchange, exchange.tx.receive(request, loop.time()))
+            now = asyncio.get_running_loop().time()
+            self.spawn(self._perform(exchange, exchange.tx.receive(request, now)))
             return
-        await self._emit("incoming_request", request)
+        # The CANCEL of an INVITE we hold makes room: it is never refused.
+        cancels = request.method == "CANCEL" and self._cancelled(key) is not None
+        full = (
+            len(self._server_exchanges) >= self.settings.limits.max_server_transactions
+        )
+        if full and not cancels:
+            # No state is kept, so a retransmission must hash to the same tag
+            # (§8.2.7); str hashes are seeded per process.
+            busy = Response.for_request(
+                request,
+                503,
+                to_tag=None if request.to_address.tag else f"{hash(key) % 2**64:x}",
+                headers=[("Retry-After", _BUSY_RETRY_AFTER)],
+            )
+            busy = _with_received(busy, request, source)
+            self.spawn(self.transport.send(busy.to_bytes(), source))
+            return
         tx = ServerTransactionMachine(
             request, reliable=self.transport.reliable, **self._rfc_timers()
         )
-        exchange = _Exchange(tx, source)
-        self._server_exchanges[key] = exchange
+        exchange = self._server_exchanges[key] = _Exchange(tx, source)
+        self.spawn(self._serve(request, key, exchange))
+
+    def _cancelled(
+        self: AsyncUserAgent, key: tuple[str, str, str]
+    ) -> _Exchange[ServerTransactionMachine] | None:
+        """The INVITE a CANCEL with server key ``key`` names (§9.2)."""
+        return self._server_exchanges.get((key[0], key[1], "INVITE"))
+
+    async def _serve(
+        self: AsyncUserAgent,
+        request: Request,
+        key: tuple[str, str, str],
+        exchange: _Exchange[ServerTransactionMachine],
+    ) -> None:
+        """Answer the request of a new server transaction."""
+        loop = asyncio.get_running_loop()
+        tx = exchange.tx
         merge: tuple[str | None, str, str] | None = None
 
         def forget() -> None:
@@ -227,9 +267,10 @@ class Uas:
                 del self._merges[merge]
 
         # Started first: whatever happens below, the transaction ends.
-        self.spawn(self._run_timers(exchange, forget))
+        timers = self.spawn(self._run_timers(exchange, forget))
         error: Exception | None = None
         try:
+            await self._emit("incoming_request", request)
             # §8.2.2.2: the same request reaching us twice by different paths
             # (a fork that merged, or a loop) shares From tag, Call-ID and
             # CSeq but not the branch. Only the first copy is answered.
@@ -256,6 +297,9 @@ class Uas:
                 sent = await self._send_final(request, response, exchange)
             # else a CANCEL answered the INVITE with 487 meanwhile (§9.2)
         finally:
+            if tx.state in ("trying", "proceeding"):
+                timers.cancel()  # a hook raised: no final, so no timer ends it
+                forget()
             if incoming is not None:
                 incoming._sent.set_result(sent)
             replaced = self._replacing.pop(key, None)
@@ -288,7 +332,8 @@ class Uas:
             if self.dialogs[dialog_id].state == "early":
                 del self.dialogs[dialog_id]
 
-    def _on_ack(self: AsyncUserAgent, request: Request) -> None:
+    async def _on_ack(self: AsyncUserAgent, request: Request) -> None:
+        await self._emit("incoming_request", request)
         try:
             key = server_key(request)
         except TransactionError:
@@ -584,7 +629,7 @@ class Uas:
 
     def _cancel_received(self: AsyncUserAgent, cancel: Request) -> Response:
         branch, sent_by, _ = server_key(cancel)
-        exchange = self._server_exchanges.get((branch, sent_by, "INVITE"))
+        exchange = self._cancelled((branch, sent_by, "CANCEL"))
         if exchange is None:
             return Response.for_request(cancel, 481)
         tx = exchange.tx

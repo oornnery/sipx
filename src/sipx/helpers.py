@@ -9,9 +9,9 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from typing import Any
 
-from sipx.core.errors import TransportError
+from sipx.core.errors import ParseError, TransportError
 from sipx.core.message import Request, Response
-from sipx.core.message.headers import Headers
+from sipx.core.message.headers import Headers, parse_decimal
 from sipx.core.transaction import ClientTransactionMachine, ServerTransactionMachine
 from sipx.transport import Address
 
@@ -34,6 +34,14 @@ def _allows(message: Request | Response, method: str) -> bool:
 
 def _encode(body: bytes | str) -> bytes:
     return body.encode() if isinstance(body, str) else body
+
+
+def _seconds(value: str | None) -> int | None:
+    """A peer's delta-seconds (RFC 3261 §20.19); ``None`` if absent or bad."""
+    try:
+        return parse_decimal(value or "", field="delta-seconds", maximum=2**32 - 1)
+    except ParseError:
+        return None
 
 
 def _host(host: str) -> str:

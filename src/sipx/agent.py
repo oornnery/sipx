@@ -692,25 +692,30 @@ class AsyncUserAgent(Calls, Uas, Routing):
             exchange.inbox.put_nowait(None)
 
     async def _perform(self, exchange: _Exchange, actions: list[Action]) -> None:
-        for action in actions:
-            match action:
-                case Send(message=message):
-                    await self.transport.send(message.to_bytes(), exchange.remote)
-                case Deliver(response=response):
-                    if not exchange.finished:
-                        exchange.inbox.put_nowait(response)
-                    elif response.is_success and exchange.acks:
-                        tag = response.to_tag
-                        if tag not in exchange.acks:
-                            # A second fork answered too: ACK it and end it.
-                            exchange.acks[tag] = None
-                            self.spawn(self._end_fork(exchange, response))
-                        elif (ack := exchange.acks[tag]) is not None:
-                            # Our ACK was lost: the 2xx is being retransmitted.
-                            await self.transport.send(ack.to_bytes(), exchange.remote)
-                case TimedOut():
-                    exchange.inbox.put_nowait(None)
-        exchange.wake.set()
+        try:
+            for action in actions:
+                match action:
+                    case Send(message=message):
+                        await self.transport.send(message.to_bytes(), exchange.remote)
+                    case Deliver(response=response):
+                        await self._deliver(exchange, response)
+                    case TimedOut():
+                        exchange.inbox.put_nowait(None)
+        finally:  # a failed send still moved the timers
+            exchange.wake.set()
+
+    async def _deliver(self, exchange: _Exchange, response: Response) -> None:
+        if not exchange.finished:
+            exchange.inbox.put_nowait(response)
+        elif response.is_success and exchange.acks:
+            tag = response.to_tag
+            if tag not in exchange.acks:
+                # A second fork answered too: ACK it and end it.
+                exchange.acks[tag] = None
+                self.spawn(self._end_fork(exchange, response))
+            elif (ack := exchange.acks[tag]) is not None:
+                # Our ACK was lost: the 2xx is being retransmitted.
+                await self.transport.send(ack.to_bytes(), exchange.remote)
 
     # -- helpers ---------------------------------------------------------
 

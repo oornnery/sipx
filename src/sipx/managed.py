@@ -31,7 +31,7 @@ from sipx.core.message.framing import PING
 from sipx.core.message.headers import CSeq, HeaderInput, Headers
 from sipx.core.message.status import reason_phrase
 from sipx.core.message.uri import URI, NameAddress
-from sipx.helpers import opening
+from sipx.helpers import _seconds, opening
 
 if TYPE_CHECKING:
     from sipx.agent import AsyncUserAgent
@@ -134,9 +134,9 @@ class Registration:
 
     async def _register(self, expires: int) -> Response:
         response = await self._send(expires)
-        minimum = response.headers.get("Min-Expires", "")
-        if response.status_code == 423 and minimum.isdecimal():
-            self.requested = int(minimum)
+        minimum = _seconds(response.headers.get("Min-Expires"))
+        if response.status_code == 423 and minimum is not None:
+            self.requested = minimum
             response = await self._send(self.requested)
         self.response = response
         return response
@@ -156,14 +156,14 @@ class Registration:
         self.service_route = self._ua._service_route = tuple(
             response.headers.get_all("Service-Route")
         )
-        value = response.headers.get("Expires", "")
-        self.expires = int(value) if value.isdecimal() else self.requested
+        granted = _seconds(response.headers.get("Expires"))
+        self.expires = self.requested if granted is None else granted
         for contact in NameAddress.parse_all(response.headers.get_all("Contact")):
             if contact.wildcard or contact.uri != ours.uri:
                 continue
-            value = contact.get_parameter("expires")
-            if value is not None and value.isdecimal():
-                self.expires = int(value)
+            granted = _seconds(contact.get_parameter("expires"))
+            if granted is not None:
+                self.expires = granted
             break
 
     async def _refresh_loop(self) -> None:
@@ -260,8 +260,8 @@ class Subscription:
         return dialog
 
     def _accepted(self, response: Response) -> None:
-        value = response.headers.get("Expires", "")
-        self.expires = int(value) if value.isdecimal() else self.requested
+        granted = _seconds(response.headers.get("Expires"))
+        self.expires = self.requested if granted is None else granted
         if self._task is None and not self.terminated:
             delay = refresh_delay(self.expires)
             self._task = self._ua.spawn(self._refresh_after(delay))
