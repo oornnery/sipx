@@ -209,18 +209,29 @@ class Call:
 
     async def wait(self) -> CallReport:
         """Return :attr:`report` when the call ends: a BYE either way, a 481,
-        or the session timer."""
+        the session timer, or the user agent closing."""
         await self._ended.wait()
         return cast("CallReport", self.report)
 
     async def bye(
         self, *, headers: HeaderInput = (), body: bytes | str = b""
     ) -> Response:
-        """Hang up (RFC 3261 §15). ``headers`` may carry a Reason (RFC 3326)."""
+        """Hang up (RFC 3261 §15). ``headers`` may carry a Reason (RFC 3326).
+
+        Right after :meth:`IncomingCall.answer` it waits for the ACK of the
+        200, at most 64*T1: no BYE may go out before.
+
+        Raises:
+            DialogError: the call has ended, also while this waited.
+        """
         return await self._ua._bye(self.dialog, headers=headers, body=body)
 
     async def hold(self) -> Response:
-        """Re-offer this side's SDP as ``sendonly`` (RFC 6337 §5.3)."""
+        """Re-offer this side's SDP as ``sendonly`` (RFC 6337 §5.3).
+
+        The hold lasts until :meth:`resume`: an offer of the peer answered
+        without :meth:`on_offer` does not end it.
+        """
         return self._track(await self._ua._hold(self.dialog))
 
     async def resume(self) -> Response:
@@ -305,10 +316,18 @@ class Call:
             sources.append(media())
         digits = [asyncio.ensure_future(source) for source in sources]
         ended = asyncio.ensure_future(self._ended.wait())
+        waiting: set[asyncio.Future[Any]] = {*digits, ended}
         try:
-            await asyncio.wait(
-                (*digits, ended), timeout=timeout, return_when=asyncio.FIRST_COMPLETED
-            )
+            async with asyncio.timeout(timeout):
+                while True:
+                    done, waiting = await asyncio.wait(
+                        waiting, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    # A media session that closed fails; INFO may still come.
+                    if any(not t.cancelled() and t.exception() is None for t in done):
+                        break
+        except TimeoutError:
+            pass  # reported below, unless a digit came at the last moment
         finally:
             for task in (*digits, ended):
                 task.cancel()
@@ -520,7 +539,8 @@ class IncomingCall:
             ParseError: the session refused the offer, the call got ``488``;
                 or refused the ACK's answer, the call got BYE.
             SipTimeoutError: no ACK came for a late-offer 200.
-            TransactionError: already answered, or the caller cancelled.
+            TransactionError: already answered, the caller cancelled, or the
+                200 was not sent (a hook raised).
         """
         session = None if isinstance(sdp, bytes | str) else sdp
         body = sdp if isinstance(sdp, bytes | str) else b""
@@ -540,11 +560,16 @@ class IncomingCall:
         late = session is not None and not self.offer and dialog_id is not None
         if late:
             future = asyncio.get_running_loop().create_future()
-            self._ua._late_answers[dialog_id] = future
+            invite = (dialog_id, self.request.cseq.number)
+            self._ua._late_answers[invite] = future
         try:
             call = await self.respond(response)
             if call is None:
-                raise TransactionError("the caller cancelled the call")
+                raise TransactionError(
+                    "the caller cancelled the call"
+                    if self.cancelled
+                    else "the 200 was not sent"
+                )
             call._on_offer, call.media = on_offer, session
             if late:
                 try:
@@ -559,7 +584,7 @@ class IncomingCall:
                     raise
         finally:
             if late:
-                self._ua._late_answers.pop(dialog_id, None)
+                self._ua._late_answers.pop(invite, None)
         return call
 
     async def reject(

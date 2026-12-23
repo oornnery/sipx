@@ -127,6 +127,7 @@ def sequence_newer(sequence: int, reference: int) -> bool:
 class ReceiveStats:
     """Reception counters for one source (RFC 3550 §6.4.1, Appendix A).
 
+    A packet with a new SSRC is a new source: everything starts over.
     Feed every packet with its arrival time in seconds. ``jitter`` is the
     smoothed interarrival jitter in timestamp units; ``jitter_ms`` converts
     it with ``clock_rate``.
@@ -151,6 +152,8 @@ class ReceiveStats:
         """Count ``packet``. ``timing=False`` leaves jitter alone, for packets
         such as RFC 4733 events whose timestamp stays on the event start."""
         sequence = packet.sequence_number
+        if self.ssrc is not None and packet.ssrc != self.ssrc:
+            self.__init__(self.clock_rate)
         if self.highest_sequence is None:
             self.ssrc = packet.ssrc
             self.base_sequence = self.highest_sequence = sequence
@@ -233,7 +236,15 @@ class JitterBuffer:
     on it instead of concealing or dropping until it catches up.
     """
 
-    __slots__ = ("_next", "_packets", "_ssrc", "depth", "dropped", "max_packets")
+    __slots__ = (
+        "_next",
+        "_packets",
+        "_playing",
+        "_ssrc",
+        "depth",
+        "dropped",
+        "max_packets",
+    )
 
     def __init__(self, depth: int = 3, max_packets: int = 50) -> None:
         if not 0 <= depth <= max_packets or max_packets < 1:
@@ -242,7 +253,8 @@ class JitterBuffer:
         self.max_packets = max_packets
         self.dropped = 0
         self._packets: dict[int, RtpPacket] = {}
-        self._next: int | None = None
+        self._next: int | None = None  # the playout point; older is late
+        self._playing = False
         self._ssrc: int | None = None
 
     def __len__(self) -> int:
@@ -253,7 +265,7 @@ class JitterBuffer:
         sequence = packet.sequence_number
         if packet.ssrc != self._ssrc or self._jumped(sequence):
             self._packets.clear()
-            self._next = None
+            self._next, self._playing = None, False
             self._ssrc = packet.ssrc
         late = self._next is not None and not (
             sequence == self._next or sequence_newer(sequence, self._next)
@@ -273,23 +285,30 @@ class JitterBuffer:
         ``flush`` starts playout with fewer than ``depth`` packets: a talk
         spurt shorter than the buffer never fills it.
         """
-        if self._next is None:
+        if not self._playing or self._next is None:
             if len(self._packets) < (1 if flush else max(self.depth, 1)):
                 return None
-            self._next = self._oldest()
+            # After an underrun, go to what arrived rather than conceal up to it.
+            self._next, self._playing = self._oldest(), True
         sequence = self._next
         self._next = (sequence + 1) & 0xFFFF
         packet = self._packets.pop(sequence, None)
         if not self._packets:
-            self._next = None  # underrun: refill before playing again
+            self._playing = False  # underrun: refill before playing again
         return Frame(packet)
 
     def _jumped(self, sequence: int) -> bool:
         """``sequence`` is too far from the playout point to be this stream."""
         if self._next is None:
             return False
-        distance = (sequence - self._next) & 0xFFFF
-        return self.max_packets < distance < 0x10000 - self.max_packets
+        near = [self._next]
+        if not self._playing and self._packets:
+            # The stream may have moved on since the underrun.
+            near.append(self._oldest())
+        return all(
+            self.max_packets < (sequence - at) & 0xFFFF < 0x10000 - self.max_packets
+            for at in near
+        )
 
     def _oldest(self) -> int:
         reference = next(iter(self._packets))

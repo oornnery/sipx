@@ -1,15 +1,26 @@
 import asyncio
 import math
+import time
 from array import array
+from itertools import pairwise
 
 import pytest
 
+from sipx.core.codec import create_codec
 from sipx.core.errors import SipTimeoutError, TransportError
 from sipx.core.media import peak
+from sipx.core.rtp.rtcp import (
+    ReceiverReport,
+    ReportBlock,
+    build_rtcp,
+    compact_ntp,
+    ntp_timestamp,
+)
 from sipx.core.sdp import Codec, NegotiatedAudio
 from sipx.rtp import RtpSession
 
 TONE = array("h", (int(8000 * math.sin(i / 5)) for i in range(160 * 4))).tobytes()
+ALAW = create_codec("PCMA")
 
 
 async def pair(**options):
@@ -56,6 +67,38 @@ async def test_dtmf_round_trip() -> None:
         assert await a.receive_dtmf(timeout=1) == "5"
         assert await a.receive_dtmf(timeout=1) == "#"
         assert a._digits.empty()  # end packets were not counted again
+
+
+async def test_a_press_during_audio_keeps_one_timestamp() -> None:
+    a, b = await pair(ptime=10)
+    seen = []
+    a.on_packet = seen.append
+    async with a, b:
+        await asyncio.gather(b.play(bytes(160 * 8)), b.send_dtmf("5", duration=40))
+        assert await a.receive_dtmf(timeout=1) == "5"
+        assert a._digits.empty()
+        assert len({p.timestamp for p in seen if p.payload_type == 101}) == 1
+        audio = [p.timestamp for p in seen if p.payload_type == 0]
+        steps = [(y - x) % 2**32 for x, y in pairwise(audio)]
+        assert all(0 < step < 2**31 for step in steps)
+
+
+async def test_a_cancelled_press_does_not_swallow_the_next() -> None:
+    a, b = await pair(ptime=10)
+    async with a, b:
+        pressing = asyncio.create_task(b.send_dtmf("1", duration=500))
+        assert await a.receive_dtmf(timeout=1) == "1"
+        pressing.cancel()
+        await b.send_dtmf("2", duration=40)
+        assert await a.receive_dtmf(timeout=1) == "2"
+
+
+async def test_a_press_too_long_for_one_event_is_refused_before_sending() -> None:
+    a, b = await pair()
+    async with a, b:
+        with pytest.raises(ValueError, match="duration"):
+            await b.send_dtmf("1", duration=8192)
+        assert b.sent_packets == 0
 
 
 async def test_dtmf_packets_are_not_counted_as_lost() -> None:
@@ -113,6 +156,44 @@ async def test_configure_from_negotiation() -> None:
             await rtp.send_dtmf("1")
     with pytest.raises(ValueError):
         await RtpSession(("127.0.0.1", 0), codec="G729").open()
+
+
+async def test_the_peer_may_switch_between_the_agreed_codecs() -> None:
+    caller = await RtpSession(("127.0.0.1", 0), jitter_depth=1).open()
+    callee = await RtpSession(("127.0.0.1", 0), jitter_depth=1).open()
+    async with caller, callee:
+        caller.accept(callee.answer(caller.offer()))  # both list PCMU and PCMA
+        assert callee.codec == "PCMU"
+        caller.send_audio(TONE[:320])
+        caller.send_packet(8, ALAW.encode(TONE[320:640]), advance=160)
+        caller.send_audio(TONE[640:960])
+        frames = [await callee.receive_audio(timeout=1) for _ in range(3)]
+        assert not any(f.concealed for f in frames)
+        decoded = array("h", b"".join(f.pcm for f in frames))
+        sent = array("h", TONE[:960])
+        assert max(abs(x - y) for x, y in zip(sent, decoded, strict=True)) < 400
+        assert callee.stats.received == 3 and callee.stats.lost == 0
+
+
+async def test_only_the_agreed_payload_numbers_are_decoded() -> None:
+    a, b = await pair(jitter_depth=1)
+    async with a, b:
+        dynamic = Codec(96, "PCMA", 8000)
+        host, port = b.local_address
+        a.configure(
+            NegotiatedAudio(dynamic, None, host, port, "sendrecv", 20, (dynamic,))
+        )
+        b.send_packet(0, bytes(160), advance=160)  # PCMU was not agreed
+        b.send_packet(96, ALAW.encode(TONE[:320]), advance=160)
+        frame = await a.receive_audio(timeout=1)
+        assert peak(frame.pcm) > 5000
+
+
+async def test_either_g711_codec_is_understood_before_any_sdp() -> None:
+    a, b = await pair(jitter_depth=1)
+    async with a, b:
+        b.send_packet(8, ALAW.encode(TONE[:320]), advance=160)
+        assert peak((await a.receive_audio(timeout=1)).pcm) > 5000
 
 
 async def test_stranger_is_ignored_after_latch() -> None:
@@ -237,6 +318,42 @@ async def test_raw_echo_reflects_packets_untouched() -> None:
         assert {p.ssrc for p in back} == {callee.ssrc}
     await asyncio.wait_for(echo, 1)
     assert callee.on_packet is None  # restored
+
+
+async def test_the_timestamp_runs_on_between_two_play_calls() -> None:
+    a, b = await pair(ptime=20)
+    seen = []
+    a.on_packet = seen.append
+    async with a, b:
+        await b.play(bytes(320 * 2))
+        await b.play(bytes(320))  # at once: no silence to account for
+        await asyncio.sleep(0.2)
+        await b.play(bytes(320 * 2))
+        for _ in range(5):
+            await a.receive_audio(timeout=1)
+    steps = [(y.timestamp - x.timestamp) % 2**32 for x, y in pairwise(seen)]
+    assert [steps[0], steps[1], steps[3]] == [160, 160, 160]
+    assert 1600 <= steps[2] < 3200  # 200 ms of silence on top of the packet
+    assert not any(p.marker for p in seen)
+
+
+async def test_receive_dtmf_raises_once_closed() -> None:
+    rtp = await RtpSession(("127.0.0.1", 0)).open()
+    waiting = asyncio.create_task(rtp.receive_dtmf())
+    await asyncio.sleep(0)
+    await rtp.close()
+    with pytest.raises(TransportError):
+        await asyncio.wait_for(waiting, 1)
+
+
+async def test_an_overstated_delay_is_no_round_trip_at_all() -> None:
+    async with RtpSession(("127.0.0.1", 0)) as rtp:
+        now = compact_ntp(ntp_timestamp(time.time()))
+        # The peer says it held our report for a minute, 0 s after we sent it.
+        block = ReportBlock(rtp.ssrc, 0, 0, 0, 0, now, 60 * 65536)
+        report = build_rtcp((ReceiverReport(1, (block,)),))
+        rtp._rtcp_datagram(report, ("127.0.0.1", 9))
+        assert rtp.round_trip == 0
 
 
 async def test_session_binds_on_open_only() -> None:

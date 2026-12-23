@@ -18,6 +18,7 @@ from sipx import (
     SipTimeoutError,
     StatusError,
     TransactionError,
+    TransportError,
 )
 from sipx.core.dtmf import DTMF
 from sipx.core.ext.replaces import Replaces
@@ -213,6 +214,31 @@ async def test_hold_and_resume_through_the_call() -> None:
         assert b"a=sendonly" in call.local_sdp
         assert b"a=recvonly" in call.remote_sdp
         assert (await call.resume()).is_success
+        assert b"a=sendrecv" in call.local_sdp
+        await call.bye()
+
+
+@pytest.mark.parametrize("late_offer", [False, True])
+async def test_our_hold_lasts_until_resume(late_offer: bool) -> None:
+    answered: asyncio.Future[Call] = asyncio.get_running_loop().create_future()
+    async with agents() as (callee, caller, uri):
+
+        @callee.on_call
+        async def incoming(call: IncomingCall) -> None:
+            answered.set_result(await call.answer(ANSWER))
+
+        call = await caller.call(uri, OFFER)
+        active = await answered
+        await call.hold()
+        if late_offer:  # the offer comes in the 200, our answer in the ACK
+            active.on_offer(lambda offer: ANSWER)
+            await call.reinvite()
+        else:
+            await active.reinvite(ANSWER)
+        assert parse_sdp(ANSWER).media[0].direction == "sendrecv"
+        assert b"a=sendonly" in call.local_sdp
+        await call.resume()
+        await active.reinvite(ANSWER)
         assert b"a=sendrecv" in call.local_sdp
         await call.bye()
 
@@ -440,6 +466,35 @@ async def test_receive_dtmf_takes_info_and_telephone_events() -> None:
             await call.send_dtmf("9")  # INFO
             await asyncio.wait_for(call.wait(), 2)  # the callee hangs up
     assert heard == ["4", "9"]
+
+
+async def test_receive_dtmf_outlives_its_media_session() -> None:
+    class ClosedMedia:
+        async def receive_dtmf(self) -> str:
+            raise TransportError("the session is closed")
+
+    answered: asyncio.Future[Call] = asyncio.get_running_loop().create_future()
+    async with agents() as (callee, caller, uri):
+
+        @callee.on_call
+        async def incoming(call: IncomingCall) -> None:
+            active = await call.answer(ANSWER)
+            answered.set_result(active)
+            await active.wait()
+
+        call = await caller.call(uri, OFFER)
+        active = await answered
+        active.media = ClosedMedia()
+        waiting = asyncio.create_task(active.receive_dtmf())
+        await asyncio.sleep(0.05)
+        await call.send_dtmf("7")  # INFO
+        assert await asyncio.wait_for(waiting, 2) == "7"
+        with pytest.raises(SipTimeoutError):
+            await active.receive_dtmf(timeout=0.05)
+        waiting = asyncio.create_task(active.receive_dtmf())
+        await call.bye()
+        with pytest.raises(DialogError):
+            await asyncio.wait_for(waiting, 2)
 
 
 async def test_media_session_does_offer_answer_and_accept() -> None:

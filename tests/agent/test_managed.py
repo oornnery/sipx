@@ -150,6 +150,106 @@ async def test_a_malformed_refresh_answer_is_an_error_not_the_end(
     assert errors[:2] == [True, False]  # the loop survived and refreshed again
 
 
+@pytest.mark.parametrize("in_a_task", [False, True])
+async def test_on_change_can_close_the_registration(monkeypatch, in_a_task) -> None:
+    monkeypatch.setattr("sipx.managed.refresh_delay", lambda expires: 0.02)
+    seen: list[str] = []
+    async with (
+        AsyncUserAgent(**settings()) as server,
+        AsyncUserAgent(**settings()) as ua,
+    ):
+
+        @server.on("REGISTER")
+        async def on_register(request: Request) -> int:
+            seen.append(request.headers["Expires"])
+            return 200
+
+        registration = await ua.register(address(server), expires=60)
+        closed = asyncio.Event()
+
+        @registration.on_change
+        async def changed(reg) -> None:
+            await (asyncio.gather(reg.close()) if in_a_task else reg.close())
+            closed.set()
+
+        await asyncio.wait_for(closed.wait(), 2)
+        await asyncio.sleep(0.1)
+        assert not registration.active
+    assert seen == ["60", "60", "0"]  # nothing after the Expires: 0
+
+
+async def test_an_on_change_that_raises_does_not_stop_the_refreshes(
+    monkeypatch, caplog
+) -> None:
+    monkeypatch.setattr("sipx.managed.refresh_delay", lambda expires: 0.02)
+    seen: list[str] = []
+    async with (
+        AsyncUserAgent(**settings()) as server,
+        AsyncUserAgent(**settings()) as ua,
+    ):
+
+        @server.on("REGISTER")
+        async def on_register(request: Request) -> int:
+            seen.append(request.headers["Expires"])
+            return 200
+
+        registration = await ua.register(address(server), expires=60)
+
+        @registration.on_change
+        def changed(reg) -> None:
+            raise KeyError("a bug in the application")
+
+        async with asyncio.timeout(2):
+            while len(seen) < 4:  # noqa: ASYNC110 - waiting on the refresh task
+                await asyncio.sleep(0.01)
+        assert registration.active
+        await registration.close()
+    assert seen[-1] == "0"
+    assert "on_change" in caplog.text
+
+
+@pytest.mark.parametrize("challenged", [False, True])
+@pytest.mark.parametrize("method", ["REGISTER", "PUBLISH"])
+async def test_a_request_without_an_answer_takes_its_cseq(
+    monkeypatch, method: str, challenged: bool
+) -> None:
+    monkeypatch.setattr("sipx.managed.refresh_delay", lambda expires: 0.01)
+    monkeypatch.setattr("sipx.managed.RETRY_DELAY", 0.01)
+    seen: list[int] = []
+    silent = 3 if challenged else 2
+
+    def received(request: Request) -> None:
+        seen.append(request.cseq.number)
+
+    hooks = {"incoming_request": [received]}
+    async with (
+        AsyncUserAgent(**settings(), event_hooks=hooks) as server,
+        AsyncUserAgent(**settings(timeout=0.1), auth=("alice", "secret")) as ua,
+    ):
+
+        @server.on(method)
+        async def answer(request: Request) -> Response:
+            number = request.cseq.number
+            if number == silent:
+                await asyncio.sleep(0.3)
+            if challenged and number == 2:
+                headers = [("WWW-Authenticate", 'Digest realm="x", nonce="n"')]
+                return Response.for_request(
+                    request, 401, to_tag=new_tag(), headers=headers
+                )
+            headers = [("SIP-ETag", "e")]
+            return Response.for_request(request, 200, to_tag=new_tag(), headers=headers)
+
+        if method == "REGISTER":
+            await ua.register(address(server))
+        else:
+            await ua.publish(address(server), b"open")
+        async with asyncio.timeout(2):
+            while len(seen) < 4:  # noqa: ASYNC110 - waiting on the refresh task
+                await asyncio.sleep(0.01)
+    assert seen == sorted(set(seen))
+
+
 async def test_registration_refused() -> None:
     async with (
         AsyncUserAgent(**settings()) as server,
@@ -237,6 +337,49 @@ async def test_notify_before_2xx_creates_dialog() -> None:
         assert (await subscription.receive(timeout=1)) is not None
         assert subscription.dialog is not None
         assert list(ua.dialogs) == [subscription.dialog.id]
+
+
+async def subscribed_statuses(
+    monkeypatch, statuses: list[int], expires: int = 1, wait: float = 0.3
+) -> tuple[int, str | None]:
+    """SUBSCRIBEs sent in ``wait`` s, and the reason the subscription ended."""
+    monkeypatch.setattr("sipx.managed.refresh_delay", lambda expires: expires / 20)
+    monkeypatch.setattr("sipx.managed.RETRY_DELAY", 0.05)
+    seen: list[Request] = []
+    async with (
+        AsyncUserAgent(**settings()) as server,
+        AsyncUserAgent(**settings(t1=0.01)) as ua,
+    ):
+
+        @server.on("SUBSCRIBE")
+        async def on_subscribe(request: Request) -> Response:
+            seen.append(request)
+            status = statuses[min(len(seen), len(statuses)) - 1]
+            headers = [contact(server), ("Expires", request.headers["Expires"])]
+            tag = None if request.to_tag else new_tag()
+            return Response.for_request(request, status, to_tag=tag, headers=headers)
+
+        subscription = await ua.subscribe(address(server), "presence", expires=expires)
+        await asyncio.sleep(wait)
+        return len(seen), subscription.state and subscription.state.reason
+
+
+async def test_a_fetch_subscribes_once(monkeypatch) -> None:
+    assert await subscribed_statuses(monkeypatch, [200], expires=0) == (1, None)
+
+
+async def test_a_refused_refresh_is_tried_again(monkeypatch) -> None:
+    sent, reason = await subscribed_statuses(monkeypatch, [200, 503, 503, 200])
+    assert sent >= 4 and reason is None
+
+
+async def test_a_refresh_that_keeps_failing_ends_at_the_expiry(monkeypatch) -> None:
+    sent, reason = await subscribed_statuses(monkeypatch, [200, 503], wait=1.2)
+    assert sent > 3 and reason == "timeout"
+
+
+async def test_a_481_to_a_refresh_ends_the_subscription(monkeypatch) -> None:
+    assert await subscribed_statuses(monkeypatch, [200, 481]) == (2, "rejected")
 
 
 async def test_refer_reports_progress() -> None:

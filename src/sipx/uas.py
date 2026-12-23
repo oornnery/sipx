@@ -126,7 +126,8 @@ class Uas:
 
         Raises:
             ValueError: ``response`` is not 101-199.
-            TransactionError: ``request`` is not an INVITE still pending.
+            TransactionError: ``request`` is not an INVITE still pending, or a
+                CANCEL or a refusal ended it before the PRACK.
             SipTimeoutError: no PRACK within 64*T1.
         """
         if not 101 <= response.status_code < 200:
@@ -159,9 +160,10 @@ class Uas:
         self.dialogs.setdefault(early.id, early)
         response = _with_received(response, request, exchange.source)
         key = (request.call_id, rseq, request.cseq.number)
-        acked = self._unacked[key] = loop.create_future()
         await self._emit("outgoing_response", response)
-        await self._perform(exchange, exchange.tx.respond(response, loop.time()))
+        actions = exchange.tx.respond(response, loop.time())
+        acked = self._unacked[key] = loop.create_future()
+        await self._perform(exchange, actions)
         interval = self.settings.t1
         try:
             async with asyncio.timeout(64 * self.settings.t1):
@@ -169,8 +171,11 @@ class Uas:
                     try:
                         return await asyncio.wait_for(asyncio.shield(acked), interval)
                     except TimeoutError:
-                        await self.transport.send(response.to_bytes(), exchange.remote)
                         interval *= 2
+                    if exchange.tx.state == "proceeding":
+                        await self.transport.send(response.to_bytes(), exchange.remote)
+                    elif exchange.tx.state != "accepted":  # a 2xx still gets a PRACK
+                        raise TransactionError("the INVITE ended before the PRACK")
         except TimeoutError:
             raise SipTimeoutError("no PRACK for the provisional") from None
         finally:
@@ -297,6 +302,7 @@ class Uas:
                 self._merges[merge] = key
             if request.method == "INVITE":
                 trying = Response.for_request(request, 100)
+                trying = _with_received(trying, request, exchange.source)
                 await self._emit("outgoing_response", trying)
                 await self._perform(exchange, tx.respond(trying, loop.time()))
             if merged:
@@ -307,7 +313,6 @@ class Uas:
             response = Response.for_request(request, 400)
         except Exception as exc:  # noqa: BLE001 - answered with 500, re-raised below
             response, error = Response.for_request(request, 500), exc
-        incoming = self._incoming.pop(key, None)  # an on_call IncomingCall
         sent = None
         try:
             if tx.state in ("trying", "proceeding"):
@@ -317,6 +322,7 @@ class Uas:
             if tx.state in ("trying", "proceeding"):
                 timers.cancel()  # a hook raised: no final, so no timer ends it
                 forget()
+            incoming = self._incoming.pop(key, None)  # an on_call IncomingCall
             if incoming is not None:
                 incoming._done(sent)
             replaced = self._replacing.pop(key, None)
@@ -327,22 +333,48 @@ class Uas:
 
     async def _send_final(
         self: AsyncUserAgent, request: Request, response: Response, exchange: _Exchange
-    ) -> Response:
-        """Send the handler's final ``response`` and return it as sent."""
-        loop = asyncio.get_running_loop()
+    ) -> Response | None:
+        """Send the handler's final ``response`` and return it as sent.
+
+        ``None`` when a CANCEL got its 487 out while the hook ran. When the
+        hook raises on the answer to an INVITE, the caller gets 500; a BYE
+        while it runs turns the 2xx to a re-INVITE into 487.
+        """
         tx = exchange.tx
         with contextlib.suppress(ParseError):  # a To that cannot be read stays as is
             response = _reply(request, response, new_tag())
         response = _with_received(response, request, exchange.source)
-        if request.method == "INVITE":
-            self._uas_rseq.pop(request.call_id, None)
-            if response.is_success:
-                self._accept_invite(request, response, exchange)
-            else:
+        invite = request.method == "INVITE"
+        dialog = None
+        if invite and response.is_success:
+            dialog = self._complete_2xx(request, response)
+        error: Exception | None = None
+        try:
+            await self._emit("outgoing_response", response)
+        except Exception as exc:
+            if not invite:  # the client times out; an INVITE would ring on
+                raise
+            to, error, dialog = response.headers["To"], exc, None
+            response = Response.for_request(request, 500)
+            response.headers.replace("To", to)
+            response = _with_received(response, request, exchange.source)
+        sent = None
+        if tx.state in ("trying", "proceeding"):
+            if dialog is not None and dialog.state == "terminated":
+                # A BYE ended the dialog of this re-INVITE meanwhile (§15.1.2).
+                ended = Response.for_request(request, 487)
+                return await self._send_final(request, ended, exchange)
+            # No await until the dialog is stored: a CANCEL would come between.
+            actions = tx.respond(response, asyncio.get_running_loop().time())
+            if dialog is not None:
+                self._accept_invite(request, response, exchange, dialog)
+            elif invite:
                 self._drop_early(request.call_id)
-        await self._emit("outgoing_response", response)
-        await self._perform(exchange, tx.respond(response, loop.time()))
-        return response
+            await self._perform(exchange, actions)
+            sent = response
+        if error is not None:
+            raise error
+        return sent
 
     def _drop_early(self: AsyncUserAgent, call_id: str) -> None:
         """Forget the early dialogs a declined INVITE's reliable 1xx made."""
@@ -364,10 +396,15 @@ class Uas:
         if exchange is not None and exchange.tx.state == "accepted":
             exchange = None  # a 2xx's ACK that reused the INVITE's branch
         # An ACK nobody waits for any more is a retransmission: no hook.
+        event = None
         if exchange is not None:
             waited = exchange.tx.state == "completed"
         else:
-            waited = dialog is None or dialog.id in self._acks
+            if dialog is not None:
+                event = self._acks.pop((dialog.id, request.cseq.number), None)
+            if event is not None:
+                event.set()  # before the hook, which may hang up
+            waited = dialog is None or event is not None
         if waited:
             await self._emit("incoming_request", request)
         if exchange is not None:  # ACK for a non-2xx final
@@ -376,10 +413,8 @@ class Uas:
             )
             return
         if dialog is not None and dialog.receive_request(request):
-            event = self._acks.pop(dialog.id, None)
-            if event is not None:
-                event.set()
-            late = self._late_answers.pop(dialog.id, None)
+            invite = (dialog.id, request.cseq.number)
+            late = self._late_answers.pop(invite, None)
             if late is not None and not late.done():
                 late.set_result(request.body if _is_sdp(request) else b"")
             call = self._calls.get(dialog.id)
@@ -536,11 +571,14 @@ class Uas:
                 response = self._default_answer(request, dialog)
         finally:
             self._answering.discard(dialog.id)
+        if dialog.state == "terminated":  # a BYE came meanwhile (§15.1.2)
+            return Response.for_request(request, 487)
         if response.is_success:
             if "Contact" not in response.headers:
                 response.headers.add("Contact", self._contact(dialog.local.to_wire()))
             if request.method == "UPDATE":
                 self._grant_timer(request, response, dialog)
+                self._run_granted_timer(request, response, dialog)
                 if _is_sdp(response):
                     self._sdp[dialog.id] = response.body
         return response
@@ -556,7 +594,9 @@ class Uas:
         except SipError, ValueError:
             return Response.for_request(request, 488)
         body = _encode(answer)
-        if request.body:
+        exchange = self._server_exchanges.get(server_key(request))
+        pending = exchange and exchange.tx.state in ("trying", "proceeding")
+        if request.body and pending:  # not cancelled meanwhile
             call.remote_sdp = request.body
         headers = [("Content-Type", _SDP)] if body else []
         return Response.for_request(request, 200, headers=headers, body=body)
@@ -602,6 +642,7 @@ class Uas:
                     parse_sdp(ours, limits=limits),
                     parse_sdp(request.body, limits=limits),
                     codecs=call._codecs if call else None,
+                    holding=dialog.holding,
                 )
             except ParseError:
                 return Response.for_request(request, 488)
@@ -672,8 +713,13 @@ class Uas:
         if exchange is None:
             return Response.for_request(cancel, 481)
         tx = exchange.tx
+        # One tag on the provisionals, the 487 and the 200 to the CANCEL
+        # (§8.2.6.2, §9.2); a re-INVITE brings it along.
+        last = tx.last_response
+        tag = (last.to_tag if last is not None else None) or new_tag()
         if tx.state == "proceeding":
-            terminated = Response.for_request(tx.request, 487, to_tag=new_tag())
+            terminated = _reply(tx.request, Response.for_request(tx.request, 487), tag)
+            terminated = _with_received(terminated, tx.request, exchange.source)
             actions = tx.respond(terminated, asyncio.get_running_loop().time())
 
             async def send() -> None:
@@ -686,40 +732,57 @@ class Uas:
             incoming = self._incoming.get((branch, sent_by, "INVITE"))
             if incoming is not None:
                 incoming._cancel(terminated, cancel.headers.get("Reason", "CANCEL"))
-        return Response.for_request(cancel, 200)
+        return _reply(cancel, Response.for_request(cancel, 200), tag)
 
-    def _accept_invite(
-        self: AsyncUserAgent, request: Request, response: Response, exchange: _Exchange
-    ) -> None:
+    def _complete_2xx(
+        self: AsyncUserAgent, request: Request, response: Response
+    ) -> Dialog | None:
+        """Add what our 2xx to an INVITE needs; return its dialog, not stored yet."""
         if "Contact" not in response.headers:
             response.headers.add(
                 "Contact", self._contact(response.to_address.to_wire())
             )
         dialog_id = dialog_id_of(response, incoming=False)
         dialog = self.dialogs.get(dialog_id) if dialog_id else None
-        if dialog is None or dialog.state == "early":
-            # A re-INVITE keeps its dialog: a new one would reset the CSeqs.
+        if dialog is None:  # else a new one would reset the CSeqs
             try:
                 dialog = Dialog.from_uas(request, response)
             except DialogError:
-                return
-        dialog.confirm()
-        self.dialogs[dialog.id] = dialog
+                return None
         if "Allow" not in response.headers:
             response.headers.add("Allow", self._allow())
         packages = self.settings.info_packages
         if packages and "Recv-Info" not in response.headers:
             response.headers.add("Recv-Info", ", ".join(sorted(packages)))
+        self._grant_timer(request, response, dialog)
+        return dialog
+
+    def _accept_invite(
+        self: AsyncUserAgent,
+        request: Request,
+        response: Response,
+        exchange: _Exchange,
+        dialog: Dialog,
+    ) -> None:
+        """Store the dialog of a 2xx the transaction took, and see it through."""
+        self._uas_rseq.pop(request.call_id, None)
+        dialog.confirm()
+        self.dialogs[dialog.id] = dialog
         if _is_sdp(response):
             self._sdp[dialog.id] = response.body
-        self._grant_timer(request, response, dialog)
+        self._run_granted_timer(request, response, dialog)
         # The UAS core retransmits a 2xx until the ACK arrives (§13.3.1.4).
-        self.spawn(self._retransmit_2xx(response, exchange.remote, dialog))
+        # The event is there before the task runs: a BYE may come first.
+        acked = self._acks[dialog.id, response.cseq.number] = asyncio.Event()
+        self.spawn(self._retransmit_2xx(response, exchange.remote, dialog, acked))
 
     async def _retransmit_2xx(
-        self: AsyncUserAgent, response: Response, remote: Address, dialog: Dialog
+        self: AsyncUserAgent,
+        response: Response,
+        remote: Address,
+        dialog: Dialog,
+        acked: asyncio.Event,
     ) -> None:
-        acked = self._acks[dialog.id] = asyncio.Event()
         interval, waited = self.settings.t1, 0.0
         try:
             while waited < 64 * self.settings.t1:
@@ -729,15 +792,15 @@ class Uas:
                     return
                 except TimeoutError:
                     waited += interval
-                if dialog.state == "terminated":
-                    return
                 # Over TCP too: a proxy on the way may go on over UDP. A failed
                 # send must not end the wait, which ends in a BYE.
                 with contextlib.suppress(SipError):
                     await self.transport.send(response.to_bytes(), remote)
                 interval = min(interval * 2, self.settings.t2)
         finally:
-            self._acks.pop(dialog.id, None)
+            self._acks.pop((dialog.id, response.cseq.number), None)
+            acked.set()  # a _bye may be waiting
+        await asyncio.sleep(0)  # and goes first: this side was hanging up
         # No ACK within 64*T1: the session is not up, so end it (§13.3.1.4).
         with contextlib.suppress(SipError):
             await self._bye(dialog, by="timeout", why="no ACK")

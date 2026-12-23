@@ -158,9 +158,10 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
         self._pending_invites: dict[str, _Exchange[ClientTransactionMachine]] = {}
         self._handlers: dict[str, Handler] = {}
         self._learned: Address | None = None
-        self._acks: dict[DialogId, asyncio.Event] = {}  # UAS 2xx awaiting ACK
+        # UAS 2xx awaiting ACK, by dialog and CSeq number of the INVITE.
+        self._acks: dict[tuple[DialogId, int], asyncio.Event] = {}
         # Late-offer calls whose 2xx carried our offer: the ACK's SDP answer.
-        self._late_answers: dict[DialogId, asyncio.Future[bytes]] = {}
+        self._late_answers: dict[tuple[DialogId, int], asyncio.Future[bytes]] = {}
         # Early dialogs of INVITEs we sent, and their RSeq state (RFC 3262).
         self._early: dict[DialogId, Dialog] = {}
         self._rseq = RSeqTracker()
@@ -242,6 +243,8 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        for call in list(self._calls.values()):  # wakes wait(); no BYE is sent
+            self._end_dialog(call.dialog, "local", "the user agent closed")
         for exchange in self._client_exchanges.values():
             exchange.inbox.put_nowait(None)
         self._client_exchanges.clear()
@@ -376,7 +379,12 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
         """
         if request.method == "ACK":
             raise TransactionError("use ack() to send ACK")
-        history: list[Response] = []
+        return await self._send(request, timeout, [])
+
+    async def _send(
+        self, request: Request, timeout: float | None, history: list[Response]
+    ) -> Response:
+        """Do :meth:`send`; ``history`` is filled in even when it raises."""
         tried = [request.uri]
         while True:
             response = await self._authenticated(request, timeout, history)
@@ -646,14 +654,13 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
             except TimeoutError:
                 if invite and provisionals:  # Timer C
                     return await self._cancel_ringing(exchange, provisionals)
-                if invite:
-                    self.spawn(self._abandon(exchange, ringing=False))
                 raise SipTimeoutError(
                     "no final response" if provisionals else "no response"
                 ) from None
-        except asyncio.CancelledError:
-            # The caller gave up: stop the phone ringing (§9.1).
-            if invite and not exchange.finished:
+        except BaseException:
+            # Nobody waits for the INVITE any more: stop the phone ringing (§9.1).
+            over = exchange.finished or tx.terminated or self.is_closed
+            if invite and not over:
                 self.spawn(self._abandon(exchange, ringing=bool(provisionals)))
             raise
         finally:
@@ -688,13 +695,19 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
             response.request = request
             if response.is_provisional:
                 if request.method == "INVITE":
-                    self._on_early(request, response)
+                    self._on_early(exchange, response)
                 provisionals.append(response)
                 await self._emit("provisional", response)
                 continue
             response.history = provisionals
             exchange.finished = True
-            await self._emit("response", response)
+            try:
+                await self._emit("response", response)
+            except BaseException:  # the caller never sees the 2xx: end its call
+                if request.method == "INVITE" and response.is_success:
+                    early = exchange.early.get(response.to_tag)
+                    self.spawn(self._end_fork(request, response, early))
+                raise
             return response
 
     async def _run_timers(
@@ -738,7 +751,8 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
             if tag not in exchange.acks:
                 # A second fork answered too: ACK it and end it.
                 exchange.acks[tag] = None
-                self.spawn(self._end_fork(exchange.tx.request, response))
+                early = exchange.early.get(tag)
+                self.spawn(self._end_fork(exchange.tx.request, response, early))
             elif (ack := exchange.acks[tag]) is not None:
                 # Our ACK was lost: the 2xx is being retransmitted.
                 # It follows the dialog's route, not the INVITE's (§13.2.2.4).

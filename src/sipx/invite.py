@@ -161,6 +161,9 @@ class Calls:
                     self._end_dialog(dialog, "error", "the ACK could not be sent")
                     error.report = _failed(error, started, response)
                     raise
+                except BaseException:  # a hook raised: nobody gets this call
+                    self.spawn(self._end_fork(response.request, response, dialog))
+                    raise
             self._timer_from_response(dialog, response)
         return response
 
@@ -250,6 +253,10 @@ class Calls:
         """Send the ACK for a 2xx INVITE response (RFC 3261 §13.2.2.4)."""
         dialog = self._dialog_for(response)
         headers = Headers()
+        if response.request is not None:  # with its credentials
+            for name in ("Authorization", "Proxy-Authorization"):
+                for value in response.request.headers.get_all(name):
+                    headers.add(name, value)
         encoded = _encode(body)
         if encoded:
             headers.add("Content-Type", _SDP)
@@ -262,8 +269,10 @@ class Calls:
         exchange = self._client_exchanges.get(client_key(response))
         if exchange is not None:
             exchange.acks[response.to_tag] = request
-        await self._emit("request", request)
-        await self.transport.send(request.to_bytes(), remote)
+        try:
+            await self._emit("request", request)
+        finally:  # a hook that raises must not leave the callee without it
+            await self.transport.send(request.to_bytes(), remote)
 
     async def _bye(
         self: AsyncUserAgent,
@@ -278,13 +287,16 @@ class Calls:
 
         ``headers`` and ``body`` go into the BYE, for example a Reason
         header (RFC 3326) or an encapsulated ISUP REL (SIP-I, RFC 3204).
-        ``by`` and ``why`` are for the call's :class:`CallReport`.
+        ``by`` and ``why`` are for the call's :class:`CallReport`. A 2xx of
+        ours is given its ACK, or 64*T1, first.
         """
         dialog = (
             response_or_dialog
             if isinstance(response_or_dialog, Dialog)
             else self._dialog_for(response_or_dialog)
         )
+        for acked in [e for (d, _), e in self._acks.items() if d == dialog.id]:
+            await acked.wait()
         request = dialog.create_request("BYE", headers=headers, body=_encode(body))
         self._end_dialog(dialog, by, why or request.headers.get("Reason", "BYE"))
         return await self.send(request)
@@ -383,7 +395,10 @@ class Calls:
         if ours is None:
             raise DialogError("no SDP of ours in this dialog")
         offer = next_version(parse_sdp(ours, limits=self.settings.limits), direction)
-        return await self._reinvite(dialog, body=offer.to_bytes())
+        response = await self._reinvite(dialog, body=offer.to_bytes())
+        if response.is_success:
+            dialog.holding = direction == "sendonly"
+        return response
 
     async def _offer(
         self: AsyncUserAgent,
@@ -470,6 +485,7 @@ class Calls:
                     parse_sdp(ours, limits=limits),
                     parse_sdp(offer, limits=limits),
                     codecs=call._codecs if call else None,
+                    holding=dialog.holding,
                 ).to_bytes()
                 if call is not None:
                     call._renegotiate(offer, updated, local_is_offerer=False)
@@ -521,7 +537,8 @@ class Calls:
                 continue
             exchange.finished = True
             if response.is_success:
-                await self._end_fork(exchange.tx.request, response)
+                early = exchange.early.get(response.to_tag)
+                await self._end_fork(exchange.tx.request, response, early)
             return
 
     def _give_up(
@@ -549,7 +566,8 @@ class Calls:
         self._give_up(exchange, cancel=True)
         response = await self._final(exchange, provisionals)
         if response.is_success:
-            self.spawn(self._end_fork(exchange.tx.request, response))
+            early = exchange.early.get(response.to_tag)
+            self.spawn(self._end_fork(exchange.tx.request, response, early))
             raise SipTimeoutError("answered after the timeout")
         return response
 
@@ -580,9 +598,11 @@ class Calls:
             if early is not None:
                 dialog.local_cseq = early.local_cseq
             self.dialogs[dialog.id] = dialog
-            with contextlib.suppress(TransportError):  # the BYE ends the dialog
-                await self._ack(response)
-            await self._bye(dialog)
+            try:
+                with contextlib.suppress(TransportError):  # the BYE ends the dialog
+                    await self._ack(response)
+            finally:
+                await self._bye(dialog)
 
     async def _cancel_quietly(
         self: AsyncUserAgent, exchange: _Exchange[ClientTransactionMachine]
@@ -609,26 +629,35 @@ class Calls:
     def _grant_timer(
         self: AsyncUserAgent, request: Request, response: Response, dialog: Dialog
     ) -> None:
-        """Put the session timer in our 2xx to an INVITE or UPDATE and run it."""
+        """Put the session timer in our 2xx to an INVITE or UPDATE."""
         if not self._times(request, dialog.id):
             return
         wanted = self.settings.session_expires
+        if session_timer.SessionExpires.of(response) is not None:
+            return
+        if wanted is None and session_timer.SessionExpires.of(request) is None:
+            return  # nothing proposed, nothing to run
+        decided = session_timer.negotiate(
+            request,
+            wanted=wanted or self.settings.min_se,
+            minimum=self.settings.min_se,
+        )
+        if isinstance(decided, int):
+            return
+        response.headers.add("Session-Expires", str(decided))
+        if session_timer.supports_timer(request):
+            response.headers.add("Require", session_timer.OPTION_TAG)
+
+    def _run_granted_timer(
+        self: AsyncUserAgent, request: Request, response: Response, dialog: Dialog
+    ) -> None:
+        """Run the session timer our 2xx granted, or stop the one before it."""
+        if not self._times(request, dialog.id):
+            return
         granted = session_timer.SessionExpires.of(response)
         if granted is None:
-            if wanted is None and session_timer.SessionExpires.of(request) is None:
-                self._stop_timer(dialog.id)  # nothing proposed, nothing to run
-                return
-            decided = session_timer.negotiate(
-                request,
-                wanted=wanted or self.settings.min_se,
-                minimum=self.settings.min_se,
-            )
-            if isinstance(decided, int):
-                return
-            granted = decided
-            response.headers.add("Session-Expires", str(granted))
-            if session_timer.supports_timer(request):
-                response.headers.add("Require", session_timer.OPTION_TAG)
+            self._stop_timer(dialog.id)
+            return
         update = _allows(request, "UPDATE")
         self._start_timer(dialog, granted.delta, granted.refresher != "uac", update)
 
@@ -666,7 +695,11 @@ class Calls:
             with contextlib.suppress(SipError):
                 await self._bye(dialog, by="timeout", why="session timer expired")
 
-    def _on_early(self: AsyncUserAgent, request: Request, response: Response) -> None:
+    def _on_early(
+        self: AsyncUserAgent,
+        exchange: _Exchange[ClientTransactionMachine],
+        response: Response,
+    ) -> None:
         """Track the early dialog a 1xx creates and PRACK it if reliable."""
         dialog_id = dialog_id_of(response, incoming=True)
         if dialog_id is None:
@@ -678,12 +711,14 @@ class Calls:
             dialog = self._early.get(dialog_id)
             if dialog is None:
                 try:
-                    dialog = Dialog.from_uac(request, response)
+                    dialog = Dialog.from_uac(exchange.tx.request, response)
                 except DialogError:
                     return
                 self._early[dialog_id] = dialog
             else:
-                dialog.receive_response(response)
+                with contextlib.suppress(DialogError):  # it keeps its last target
+                    dialog.receive_response(response)
+            exchange.early[response.to_tag] = dialog
         if self._rseq.accept(response):
             self.spawn(self._prack(make_prack(dialog, response)))
 
@@ -717,6 +752,9 @@ class Calls:
         self.dialogs.pop(dialog.id, None)
         self._sdp.pop(dialog.id, None)
         self._stop_timer(dialog.id)
+        for (dialog_id, _), acked in self._acks.items():
+            if dialog_id == dialog.id:  # no ACK is waited for any more
+                acked.set()
         transfer = self._transfers.pop(dialog.id, None)
         if transfer is not None:
             transfer._dialog_ended()
