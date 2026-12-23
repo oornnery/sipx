@@ -40,13 +40,13 @@ class Routing:
             target = tel_to_sip(TelURI.parse(uri), TEL_DOMAIN)
         else:
             target = URI.parse(uri)
-        if target.host != TEL_DOMAIN:
+        if target.scheme == "sips" or target.host != TEL_DOMAIN:
             return target
         home = self.settings.aor or self.settings.outbound_proxy
         if home is None:
             raise ValueError("a tel: number needs settings.aor or outbound_proxy")
         domain = NameAddress.parse(home).uri
-        return replace(target, host=domain.host, port=domain.port)
+        return replace(target, scheme=domain.scheme, host=domain.host, port=domain.port)
 
     async def _with_via(
         self: AsyncUserAgent, request: Request, remote: Address

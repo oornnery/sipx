@@ -5,10 +5,15 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Pending
 
-Nothing.
+- [ ] the command line: live call, ladder, `answer`, `watch`, `send`, `--json`
+- [ ] TLS: `transport="tls"`, certificate check, own CA
+- [ ] a skill that teaches the library (`skills/sipx`)
+- [ ] `sipx run`: a test plan in a file
+- [ ] `sipx bench`: requests, scripts and templates in a full-screen editor
 
 ## Done
 
+- [x] a `tel:` target with a `sips:` address in `aor` is refused (5.0.1)
 - [x] #22 release 5.0.0: PR `dev` to `master`, tag `v5.0.0`, PyPI
 - [x] CANCEL and BYE while a hook runs, RTP and DTMF restarts slightly behind,
   `tel:` targets

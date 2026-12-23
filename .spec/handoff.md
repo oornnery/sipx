@@ -2,7 +2,7 @@
 
 ## Summary
 
-**5.0.0** was rebuilt on `dev`: single package, `src/sipx` with `sipx/core` sans-I/O, checked by `tests/test_layers.py`. Done, pending and order: `TODO.md`; what each block brought: `CHANGELOG.md`. `uv run task check` is the gate. Released on 2026-12-23. The rest of this file describes 4.0.0.
+**5.0.0** was rebuilt on `dev`: single package, `src/sipx` with `sipx/core` sans-I/O, checked by `tests/test_layers.py`. Done, pending and order: `TODO.md`; what each block brought: `CHANGELOG.md`. `uv run task check` is the gate. Released on 2026-12-23. `dev` is ahead of it: `CHANGELOG.md`. The rest of this file describes 4.0.0.
 
 Block `3.7.0` fixed hostname response correlation (`_remote_matches`), added `cancel.py`, CLI `--no-rport`/`--no-retransmit`, FastAPI `/sip/invite` + `/sip/cancel`. P0/P1/P2 RFC hardening is complete. `AsyncClient` is the only client runtime.
 

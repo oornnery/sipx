@@ -5,7 +5,7 @@ import socket
 
 import pytest
 
-from sipx import AsyncUserAgent, Response, new_tag
+from sipx import AsyncUserAgent, Response, TransportError, new_tag
 from sipx.core.message import Request, parse_message
 
 LOCAL = ("127.0.0.1", 0)
@@ -154,3 +154,12 @@ def test_the_to_of_a_tel_target_keeps_its_context() -> None:
     assert request.uri.get_parameter("phone-context") == "+1"
     request = ua.build_request("MESSAGE", "sip:bob@example.com;transport=tcp;x=1")
     assert request.headers["To"] == "<sip:bob@example.com;x=1>"  # §19.1.1
+
+
+async def test_a_tel_target_does_not_leave_a_sips_domain_in_the_clear() -> None:
+    async with AsyncUserAgent("sips:alice@127.0.0.1", local_address=LOCAL) as ua:
+        with pytest.raises(TransportError, match="sips"):
+            await ua.message("tel:+1555", "hello")
+    async with AsyncUserAgent("sip:alice@127.0.0.1", local_address=LOCAL) as ua:
+        with pytest.raises(TransportError, match="sips"):
+            await ua.message("sips:bob@invalid", "hello")

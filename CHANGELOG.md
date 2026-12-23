@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 5.0.1 - 2026-12-23
+
+- A `tel:` target with a `sips:` address in `aor` raises `TransportError`, like
+  any `sips:` destination, instead of being sent in the clear.
+
 ## 5.0.0 - 2026-12-23
 
 A rebuild. The API of 4.0.0 is gone: [docs/migration.md](docs/migration.md).

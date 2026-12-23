@@ -2,7 +2,7 @@
 
 ## Current Objective
 
-`sipx` was rebuilt as **5.0.0** on `dev`: one package, a sans-I/O core in `src/sipx/core` and an async user agent on top, ported and cut down from an unpublished v5 line. Plan and order: `TODO.md` and the `v5` milestone (issues 7-28, bugs 30-49). Done and pending per block: `TODO.md` and `CHANGELOG.md`. Released on 2026-12-23. Everything below describes 4.0.0.
+`sipx` was rebuilt as **5.0.0** on `dev`: one package, a sans-I/O core in `src/sipx/core` and an async user agent on top, ported and cut down from an unpublished v5 line. Plan and order: `TODO.md` and the `v5` milestone (issues 7-28, bugs 30-49). Done and pending per block: `TODO.md` and `CHANGELOG.md`. Released on 2026-12-23. Next, in this order: the command line, TLS, the skill, `sipx run`, `sipx bench`. Everything below describes 4.0.0.
 
 ## Sources Read
 

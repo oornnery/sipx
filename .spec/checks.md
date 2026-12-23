@@ -12,6 +12,7 @@
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-23 | `uv run task check` (5.0.1) | pass | ruff, ty, 824 tests |
 | 2026-12-23 | `uv run task check` (5.0.0) | pass | ruff, ty, full test suite with the CANCEL, BYE, late ACK, RSeq and `tel:` fixes |
 | 2026-12-23 | interop lab, `docs/interop.md` (5.0.0) | pass | Asterisk: register, OPTIONS (UDP, TCP), echo call with hold and DTMF, tone call (UDP, TCP), BLF, user-to-user call with transfer, after the CANCEL, BYE and RTP restart fixes |
 | 2026-12-23 | `uv run task check` (5.0.0) | pass | ruff, ty, full test suite with the fixes of issues 30-49; each of those issues has a test that fails on the code before the fixes. |
