@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 5.0.9 - 2026-12-23
+
+### Fixed
+
+- `sipx bench` on Windows: stopping a scenario, or quitting, gives it time to end
+  its call.
+
 ## 5.0.8 - 2026-12-23
 
 ### Added

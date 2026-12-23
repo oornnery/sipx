@@ -21,7 +21,7 @@ Everything else at the protocol level is imported from :mod:`sipx.core`,
 :mod:`sipx.transport` and :mod:`sipx.rtp`.
 """
 
-__version__ = "5.0.8"
+__version__ = "5.0.9"
 
 from sipx.agent import AsyncUserAgent
 from sipx.call import Call, IncomingCall, MediaSession

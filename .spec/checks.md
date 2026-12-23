@@ -12,6 +12,8 @@
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-23 | `task lint`, `types`, `sec`, pytest in three parts (5.0.9) | pass | 977 tests on 3.14, Linux; `ty` on `src/sipx/cli` for `win32` too |
+| 2026-12-23 | CI `test` (5.0.8) | fail | Windows, 3.14 and 3.15: a stopped run of `sipx bench` was killed before its `finally`; Linux passes |
 | 2026-12-23 | `task lint`, `types`, `sec`, pytest in four parts (5.0.8) | pass | 977 tests on 3.14; `sipx bench` driven in a pseudo-terminal: run, stop, quit during a run, save |
 | 2026-12-23 | `task lint`, `types`, `sec`, pytest in four parts (5.0.7) | pass | 918 tests on 3.14; 836 of them (agent, cli, core, transport) also on 3.15 |
 | 2026-12-23 | ruff, ty, pytest in four parts (5.0.6) | pass | 918 tests; `sipx run` with passing and failing scenarios on loopback, plain and in a pseudo-terminal |

@@ -26,6 +26,14 @@ from sipx.cli.records import traced
 
 _FILE = "run.jsonl"
 _COMMAND = "from sipx.cli import main; raise SystemExit(main())"
+_NEW_GROUP = 0
+if sys.platform == "win32":
+    # Windows can interrupt only a group of processes, and only with Ctrl+Break
+    _NEW_GROUP = subprocess.CREATE_NEW_PROCESS_GROUP
+    _COMMAND = (
+        "import signal; signal.signal(signal.SIGBREAK, "
+        "lambda *_: signal.raise_signal(signal.SIGINT)); " + _COMMAND
+    )
 _LINE = 2**24  # bytes of the longest line a run may print
 _FIELDS: dict[str, dict[str, type]] = {
     "run": {"file": str, "env": str, "started": str},
@@ -143,6 +151,7 @@ async def execute(
             stderr=subprocess.PIPE,
             limit=_LINE,
             start_new_session=True,  # the terminal and its keys are the screen's
+            creationflags=_NEW_GROUP,
         )
         assert process.stdout is not None and process.stderr is not None  # noqa: S101 # nosec B101 # both are pipes
         errors = asyncio.create_task(process.stderr.read())
@@ -183,9 +192,9 @@ async def _stop(process: asyncio.subprocess.Process) -> None:
     """End a run that still goes, after the time to say BYE or CANCEL."""
     if process.returncode is not None:
         return
-    with contextlib.suppress(ProcessLookupError):
-        if sys.platform == "win32":  # it has no SIGINT for one process
-            process.terminate()
+    with contextlib.suppress(OSError):  # already gone, or killed below
+        if sys.platform == "win32":
+            process.send_signal(signal.CTRL_BREAK_EVENT)
         else:
             process.send_signal(signal.SIGINT)
     cancelled = False
