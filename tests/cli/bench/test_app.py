@@ -52,6 +52,12 @@ def test_runs_the_open_file(root, size) -> None:
     assert "It has not passed yet." in shown
 
 
+def test_enter_keeps_the_indentation(root) -> None:
+    (root / "scenarios/first.py").write_text("    pass\n")
+    opened(root).press("end", "enter", "x", "ctrl+s")
+    assert (root / "scenarios/first.py").read_text() == "    pass\n    x\n"
+
+
 def test_a_run_is_there_the_next_time(root) -> None:
     opened(root).press("f5")
     screen = Tester(app(root), (130, 34), cmds=True).press("f2")

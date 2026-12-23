@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 5.0.10 - 2026-12-23
+
+### Fixed
+
+- `sipx bench`: enter keeps the indentation of the line. The `tui` extra needs
+  tuitela 0.3.11.
+
 ## 5.0.9 - 2026-12-23
 
 ### Fixed
