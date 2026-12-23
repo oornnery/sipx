@@ -32,8 +32,21 @@ def is_ip(host: str) -> bool:
     return True
 
 
-async def resolve(host: str, port: int) -> Address:
+async def resolve(host: str, port: int, family: int = socket.AF_UNSPEC) -> Address:
+    """The first address of :func:`resolve_all`.
+
+    Raises:
+        TransportError: the name does not resolve.
+    """
+    return (await resolve_all(host, port, family))[0]
+
+
+async def resolve_all(
+    host: str, port: int, family: int = socket.AF_UNSPEC
+) -> list[Address]:
     """Resolve ``host`` without blocking the loop. IP literals pass through.
+
+    ``family`` limits a name to the addresses a socket of it can reach.
 
     Raises:
         TransportError: the name does not resolve.
@@ -41,14 +54,15 @@ async def resolve(host: str, port: int) -> Address:
     if is_ip(host):
         # getaddrinfo runs in the default executor; under load its queue
         # delays every request by seconds even for a literal address.
-        return host.strip("[]"), port
+        return [(host.strip("[]"), port)]
     loop = asyncio.get_running_loop()
     try:
-        infos = await loop.getaddrinfo(host, port, type=socket.SOCK_DGRAM)
+        infos = await loop.getaddrinfo(
+            host, port, family=family, type=socket.SOCK_DGRAM
+        )
     except OSError as exc:
         raise TransportError("could not resolve host") from exc
-    address = infos[0][4]
-    return str(address[0]), int(address[1])
+    return [(str(info[4][0]), int(info[4][1])) for info in infos]
 
 
 def route_source(remote_host: str) -> str:

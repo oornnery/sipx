@@ -14,6 +14,7 @@ RFCs observed:
 from __future__ import annotations
 
 import contextlib
+import socket
 from typing import TYPE_CHECKING
 
 from sipx.core.errors import TransportError
@@ -21,6 +22,7 @@ from sipx.core.message import Request, new_branch
 from sipx.core.message.headers import Headers, Via
 from sipx.core.message.uri import URI, NameAddress
 from sipx.transport import DEFAULT_PORT, Address, TCPTransport, resolve, route_source
+from sipx.transport.base import resolve_all
 
 if TYPE_CHECKING:
     from sipx.agent import AsyncUserAgent
@@ -75,7 +77,19 @@ class Routing:
         if (target.get_parameter("transport") or ours).lower() != ours:
             raise TransportError(f"the destination needs a transport other than {ours}")
         host = target.get_parameter("maddr") or target.host
-        return await resolve(host, target.port or DEFAULT_PORT)
+        port = target.port or DEFAULT_PORT
+        if isinstance(self._transport, TCPTransport):
+            *others, last = await resolve_all(host, port)
+            for address in others:
+                with contextlib.suppress(TransportError):
+                    await self._transport.connect(address)
+                    return address
+            return last  # sending to it connects, and reports a failure
+        if self._transport is None:
+            return await resolve(host, port)
+        bound = self._transport.local_address[0]
+        family = socket.AF_INET6 if ":" in bound else socket.AF_INET
+        return await resolve(host, port, family)
 
     def _public_address(self: AsyncUserAgent, remote: Address | None = None) -> Address:
         settings = self.settings
