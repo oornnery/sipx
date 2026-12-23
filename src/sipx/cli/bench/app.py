@@ -9,13 +9,16 @@ from typing import Any
 from tuitela import (
     App,
     AppKeys,
+    EditorCommand,
     Field,
     Input,
     List,
     ListGroup,
     ListState,
     Modal,
+    ModalEditorState,
     Model,
+    Quit,
     Resize,
     Text,
     TreeNode,
@@ -42,7 +45,7 @@ type Result = Bench | tuple[Bench, Any]
 update = Update()
 
 
-def app(root: Path, env: str | None = None) -> App:
+def app(root: Path, env: str | None = None, *, vi: bool = False) -> App:
     """The workbench of the folder ``root``, to ``run()``.
 
     Raises:
@@ -50,11 +53,12 @@ def app(root: Path, env: str | None = None) -> App:
         OSError: no such folder or environment.
     """
     return App(
-        opened(root, env),
+        opened(root, env, vi=vi),
         update,
-        partial(view, open_file=pick_file, open_message=open_message),
+        partial(view, open_file=pick_file, open_message=open_message, on_command=typed),
         keys=AppKeys(quit=("q", "ctrl+c", "ctrl+q"), theme=None),
         confirm_quit=_unsaved,
+        select=True,
     )
 
 
@@ -64,7 +68,10 @@ def _unsaved(m: Bench) -> str | None:
 
 @update.on(Resize)
 def resized(m: Bench, size: Resize) -> Bench:
-    return m.set(width=size.width, height=size.height)
+    # the tree keeps its columns, the others their share
+    ratio = m.tree_split.ratio * m.width / max(size.width, 1)
+    split = m.tree_split.resize(ratio - m.tree_split.ratio)
+    return m.set(width=size.width, height=size.height, tree_split=split)
 
 
 # -- files ---------------------------------------------------------------------
@@ -97,7 +104,11 @@ def _open(m: Bench, path: Path) -> Result:
         text = (m.root / path).read_text("utf-8")
     except (OSError, ValueError) as error:
         return m, fx.toast(str(error), "error")
-    m = m.set(path=path, saved=text, editor=Field(text, cursor=0, multiline=True))
+    if isinstance(m.editor, ModalEditorState):
+        editor: Any = m.editor.load(text)
+    else:
+        editor = Field(text, cursor=0, multiline=True)
+    m = m.set(path=path, saved=text, editor=editor)
     return with_results(m, ()), fx.focus("editor")
 
 
@@ -125,7 +136,7 @@ def _save(m: Bench, then: Any) -> Result:
 
 
 def _write(m: Bench, then: Any) -> Result:
-    text = m.editor.value
+    text = m.editor.text
     try:
         (m.root / str(m.path)).write_text(text, "utf-8")
     except (OSError, ValueError) as error:
@@ -134,6 +145,34 @@ def _write(m: Bench, then: Any) -> Result:
     if m.path == Path("envs") / f"{m.env}.toml":
         return _with_env(m, m.env, then)
     return then(m)
+
+
+@update.key("f4", help="vi", when="editing", keep=True)
+def toggle_vi(m: Bench) -> Result:
+    if isinstance(m.editor, ModalEditorState):
+        m = m.set(editor=m.editor.buffer.set(anchor=None))
+    else:
+        m = m.set(editor=ModalEditorState(buffer=m.editor.set(anchor=None)))
+    return m, fx.focus("editor") if m.path else fx.toast(
+        f"vi {'on' if m.vi else 'off'}", "info"
+    )
+
+
+def typed(m: Bench, command: EditorCommand) -> Result:
+    """``:w``, ``:q``, ``:q!`` and ``:wq`` of the vi mode."""
+    if command.args or command.name not in ("w", "q", "wq"):
+        return m, fx.toast("only :w, :q, :q! and :wq", "warning")
+    if command.name == "w":
+        return save(m)
+    if command.name == "wq":
+        return _save(m, then=_quit)
+    if m.dirty and not command.bang:
+        return m, fx.toast("not saved: :wq saves, :q! discards", "warning")
+    return _quit(m)
+
+
+def _quit(m: Bench) -> Result:
+    raise Quit(m)  # `fx.quit` would ask about the changes again
 
 
 class New(Model):
@@ -213,7 +252,7 @@ def _created(m: Bench, folder: str, name: str, suffix: str, text: str) -> Result
 def to_scenario(m: Bench) -> Result:
     assert m.path is not None  # noqa: S101 # nosec B101 # `request` needs one
     try:
-        text = templates.scenario_of(m.editor.value)
+        text = templates.scenario_of(m.editor.text)
     except ValueError as error:
         return m, fx.toast(str(error), "error")
     return _created(m, "scenarios", m.path.stem, ".py", text)
@@ -357,6 +396,16 @@ def _found(m: Bench, at: int) -> Bench:
 @update.key("f3", help="messages", keep=True)
 def to_messages(m: Bench) -> Result:
     return m, fx.focus("messages")
+
+
+@update.key("ctrl+c", help="copy", when="selected", keep=True)
+def copy_selected(m: Bench) -> Result:
+    return m, [fx.copy(m.selected), fx.toast("copied", "success")]
+
+
+@update.key("c", help="copy message", when="reading")
+def copy_message(m: Bench) -> Result:
+    return m, [fx.copy(m.messages.current.message), fx.toast("copied", "success")]
 
 
 def open_message(m: Bench, row: ladder.Row) -> Result:

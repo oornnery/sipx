@@ -53,7 +53,6 @@ RFCs observed here:
 from __future__ import annotations
 
 import asyncio
-import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Self, Unpack, get_args
@@ -644,7 +643,7 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
         if invite:
             self._pending_invites[request.call_id] = exchange
         try:
-            await self._emit("request", request)
+            await self._emit("request", request, remote)
             await self._perform(exchange, tx.start(asyncio.get_running_loop().time()))
         except BaseException:  # never sent: no timer will forget it
             self._client_exchanges.pop(key, None)
@@ -708,12 +707,12 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
                 if request.method == "INVITE":
                     self._on_early(exchange, response)
                 provisionals.append(response)
-                await self._emit("provisional", response)
+                await self._emit("provisional", response, exchange.remote)
                 continue
             response.history = provisionals
             exchange.finished = True
             try:
-                await self._emit("response", response)
+                await self._emit("response", response, exchange.remote)
             except BaseException:  # the caller never sees the 2xx: end its call
                 if request.method == "INVITE" and response.is_success:
                     early = exchange.early.get(response.to_tag)
@@ -771,12 +770,6 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
                 await self.transport.send(ack.to_bytes(), remote)
 
     # -- helpers ---------------------------------------------------------
-
-    async def _emit(self, event: HookEvent, message: Request | Response) -> None:
-        for hook in self.event_hooks[event]:
-            result = hook(message)
-            if inspect.isawaitable(result):
-                await result
 
     def spawn(self, coroutine: Awaitable[object]) -> asyncio.Task[object]:
         """Run ``coroutine`` in the background, for as long as this agent is open.

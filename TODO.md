@@ -9,6 +9,9 @@ Nothing.
 
 ## Done
 
+- [x] copy text and scroll the message in `sipx bench` (5.0.12)
+- [x] vi keys, panel widths, colours and addresses in `sipx bench` (5.0.11)
+- [x] enter keeps the indentation in `sipx bench` (5.0.10)
 - [x] `sipx bench`: requests, scenarios and templates in a full-screen editor
   (5.0.8)
 - [x] `sipx run`: SIP tests in Python, from the terminal or CI (5.0.6)

@@ -696,7 +696,7 @@ wheels = [
 
 [[package]]
 name = "sipx"
-version = "5.0.9"
+version = "5.0.12"
 source = { editable = "." }
 
 [package.optional-dependencies]
@@ -720,7 +720,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tuitela", marker = "extra == 'tui'", specifier = ">=0.3.9,<0.4" }]
+requires-dist = [{ name = "tuitela", marker = "extra == 'tui'", specifier = ">=0.3.11,<0.4" }]
 provides-extras = ["tui"]
 
 [package.metadata.requires-dev]
@@ -734,7 +734,7 @@ dev = [
     { name = "ruff", specifier = ">=0.15.16" },
     { name = "rumdl", specifier = ">=0.4" },
     { name = "taskipy", specifier = ">=1.14.1" },
-    { name = "tuitela", specifier = ">=0.3.9,<0.4" },
+    { name = "tuitela", specifier = ">=0.3.11,<0.4" },
     { name = "ty", specifier = ">=0.0.44" },
 ]
 
@@ -809,11 +809,11 @@ wheels = [
 
 [[package]]
 name = "tuitela"
-version = "0.3.10"
+version = "0.3.11"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/71/8b/58b9fd8bb132992f56b4a14a60e0e2550702a58a564e4d5ed586dc2d8e5d/tuitela-0.3.10.tar.gz", hash = "sha256:150645ae34d619f003ea7d56d963c10eac628bee30f4d980867cd0cc71b8be12", size = 539074, upload-time = "2026-12-23T05:43:16.856Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4f/64/6f40e36edde9afa2a062cab5c2bc7238cdb0c0f891a06d5d3c0e03f07962/tuitela-0.3.11.tar.gz", hash = "sha256:a43e23cebf3912454a62e1e7422756395fc17eea9a11bf228c494fd28a1b8ed9", size = 546227, upload-time = "2026-12-23T12:59:47.258Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cb/0a/bdc579bdbffb0a616131ee418c2b0587440c013e7184a48193687ce7ab0c/tuitela-0.3.10-py3-none-any.whl", hash = "sha256:0191c21cecf4d15cc5bd8d7eafeabff8cf859d2f140b3418075076d8bd4d8e1d", size = 597245, upload-time = "2026-12-23T05:43:14.953Z" },
+    { url = "https://files.pythonhosted.org/packages/50/ec/c04d306c2cd44b78342c8975136a08bf40046a5efd52c113b7278978d97d/tuitela-0.3.11-py3-none-any.whl", hash = "sha256:3fd702c0574331c74cf4e1be0d7ee945439cb5c2cf480c9653a77bb652ed0b8e", size = 602236, upload-time = "2026-12-23T12:59:45.894Z" },
 ]
 
 [[package]]

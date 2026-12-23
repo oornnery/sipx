@@ -14,9 +14,14 @@ The event hooks of :class:`~sipx.AsyncUserAgent` see every message, and
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
 
 from sipx.core.message import Request, Response
 from sipx.core.message.headers import canonical_name
+
+ENDS: ContextVar[tuple[tuple[str, int] | None, tuple[str, int]]] = ContextVar("ENDS")
+"""This side's address and the other one's, while an event hook runs. The first
+is ``None`` when the connection is gone."""
 
 _AUTH = frozenset(
     {

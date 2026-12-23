@@ -196,7 +196,7 @@ sipx answer [--port PORT] [--ring 1] [--play WAV]
 sipx watch 1001 1002 ...
 sipx send file.sip [--to uri] [--env NAME] [--var name=value] [--auth] [--json]
 sipx run scenarios/ [--env NAME] [--var name=value] [--timeout 30] [--json]
-sipx bench [folder] [--env NAME]
+sipx bench [folder] [--env NAME] [--vi]
 ```
 
 All but `bench` take `--aor`, `--user` and `--transport udp|tcp|tls`, and all but
@@ -292,8 +292,8 @@ $ sipx run scenarios/ --env lab
   and so does one in a file they import.
 - A failure leaves its messages in `runs/`, credentials masked.
 - The exit code is 0 when all pass and 1 when any fails.
-- `--json` prints one line of JSON for each message and each result, and leaves
-  nothing in `runs/`.
+- `--json` prints one line of JSON for each message, with the addresses of both
+  sides, and for each result. It leaves nothing in `runs/`.
 
 [`examples/scenarios/`](examples/scenarios/) runs without a server.
 
@@ -310,19 +310,31 @@ envs/        lab.toml, live.toml: the variables of each server
 runs/        what each run sent and received
 ```
 
-| Key                 | Does                                                             |
-| ------------------- | ---------------------------------------------------------------- |
-| `f5`                | saves and runs the open file; stops it when it is running        |
-| `ctrl+n`            | new file from a template: calls, REGISTER, CANCEL, transfer      |
-| `ctrl+s`            | saves                                                            |
-| `ctrl+e`            | changes the environment                                          |
-| `f6`                | in a request, answers a 401 or 407 or leaves it unanswered       |
-| `ctrl+t`            | makes a scenario from the open request                           |
-| `f2`                | goes to the earlier runs and back                                |
-| `r`, `d`, `x`, `/`  | in the runs: run again, compare, export the messages, find       |
-| `f3`, then `enter`  | goes to the ladder and opens the whole message                   |
-| `ctrl+q`            | quits                                                            |
+| Key                | Does                                                              |
+| ------------------ | ----------------------------------------------------------------- |
+| `f5`               | saves and runs the open file; stops it when it is running         |
+| `ctrl+n`           | new file from a template: calls, REGISTER, CANCEL, transfer       |
+| `ctrl+s`           | saves                                                             |
+| `ctrl+e`           | changes the environment                                           |
+| `f6`               | in a request, answers a 401 or 407 or leaves it unanswered        |
+| `ctrl+t`           | makes a scenario from the open request                            |
+| `f2`               | goes to the earlier runs and back                                 |
+| `r`, `d`, `x`, `/` | in the runs: run again, compare, export the messages, find        |
+| `f3`, then `tab`   | goes to the ladder, then to the message, which `↑` and `↓` scroll |
+| `c`                | in the ladder or the message, copies the whole message            |
+| `ctrl+c`           | copies the text selected in the editor                            |
+| `f4`               | turns the vi keys of the editor on and off; `--vi` starts on      |
+| `ctrl+←`, `ctrl+→` | moves the divider beside the panel; the mouse drags it            |
+| `ctrl+q`           | quits                                                             |
 
+- With the vi keys, `tab` goes to the next panel unless you are inserting text.
+  `:w` saves, `:q` quits and `:wq` does both; `:q!` quits without saving.
+- While you type in the editor, `ctrl+←` and `ctrl+→` move by a word: use them from
+  another panel, or from the normal mode of vi, to move the divider.
+- Text dragged over with the mouse is copied on release, in the editor without its
+  line numbers. Not in the vi editor: select with `v`, then `ctrl+c`. The terminal
+  must accept the copy (OSC 52).
+- Below 110 columns the message has no panel: `enter` in the ladder opens it.
 - With one file in `envs/`, that is the environment; with more, `--env` or
   `ctrl+e` picks it.
 - A failed run shows what changed since the last time the same scenario passed.

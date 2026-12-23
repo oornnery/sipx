@@ -13,14 +13,20 @@ from tuitela import (
     Footer,
     List,
     Modal,
+    ModalEditor,
+    ModalEditorState,
     Panel,
     Row,
     Spinner,
+    SplitPane,
+    SplitPaneState,
     Text,
     TextArea,
     Tree,
     Viewport,
 )
+from tuitela.render.geometry import Rect
+from tuitela.render.syntax import highlight_line
 
 from sipx import URI
 from sipx.cli import ladder
@@ -30,16 +36,23 @@ from sipx.cli.bench.state import LANGUAGES, Bench, follow, mark
 from sipx.cli.live import styled
 from sipx.cli.text import clean
 
-_WIDE = 110  # columns that fit the message below the ladder of its own column
-_LADDER = 52  # columns of the ladder panel, when there is room
-_SIDE = 26  # columns of the project tree
+_WIDE = 110  # columns that fit the message beside the ladder
+_ARROWS = {"up": -1, "down": 1}
 _TIME = 18  # columns of the ladder panel that are not the arrow
 
 
-def view(m: Bench, open_file: Callable[..., Any], open_message: Callable[..., Any]):
+def view(
+    m: Bench,
+    open_file: Callable[..., Any],
+    open_message: Callable[..., Any],
+    on_command: Callable[..., Any],
+):
     yield _header(m)
     ladder_of = partial(_ladder, m, open_message)
-    body = partial(_editor, m, open_file) if m.editing else partial(_runs, m)
+    if m.editing:
+        body = partial(_editor, m, open_file, on_command)
+    else:
+        body = partial(_runs, m)
     yield Fit(
         {
             0: lambda: body(False, ladder_of),
@@ -81,29 +94,58 @@ def _user(values: dict[str, str]) -> str:
 # -- the editor page -----------------------------------------------------------
 
 
-def _editor(m: Bench, open_file: Any, wide: bool, ladder_of: Any) -> Any:
+class Reader(Viewport):
+    """Text to scroll, with the arrows too, and to copy with the mouse."""
+
+    def __init__(self, text: Col, **options: Any) -> None:
+        super().__init__(text, selectable=True, **options)
+
+    def handles(self, msg: Any) -> bool:
+        return getattr(msg, "name", None) in _ARROWS or super().handles(msg)
+
+    def react(self, msg: Any) -> Any:
+        if step := _ARROWS.get(getattr(msg, "name", "")):
+            return self.state.set(offset=max(0, self.state.offset + step)), ()
+        return super().react(msg)
+
+
+class Code(TextArea):
+    """The editor; the mouse copies its text without the line numbers."""
+
+    def text_area(self, rect: Rect) -> Rect:
+        numbers = min(len(str(self.text.count("\n") + 1)) + 1, rect.w)
+        return Rect(rect.x + numbers, rect.y, rect.w - numbers, rect.h)
+
+
+def _beside(width: int, split: SplitPaneState) -> int:
+    """The columns right of the divider of ``split``, in ``width`` of them."""
+    return width - 1 - round((width - 1) * split.ratio)
+
+
+def _editor(
+    m: Bench, open_file: Any, on_command: Any, wide: bool, ladder_of: Any
+) -> Any:
     tree = Panel(
         Tree(m.tree, on_pick=open_file, empty="ctrl+n: a new file"),
         title="project",
-        width=_SIDE,
     )
     below = _variables(m) if m.request else _checks(m)
-    if m.path is None:
-        text: Any = Text("Pick a file, or ctrl+n for a new one.", style="$muted")
-    else:
-        language = LANGUAGES.get(m.path.suffix)
-        text = TextArea(m.editor, line_numbers=True, language=language, grow=1)
-    editor = Panel(text, title=str(m.path or "editor"), grow=1)
+    editor = Panel(_file(m, on_command), title=str(m.path or "editor"), grow=1)
     low = max(m.height // 3, 6)
     if wide:
-        middle = Col(editor, _sized(below, low), grow=1)
-        return Row(tree, middle, ladder_of(True), grow=1)
-    bottom = Row(_sized(below, low), ladder_of(False), height=low)
-    return Col(Row(tree, editor, grow=1), bottom, grow=1)
+        top = SplitPane(editor, below, m.checks_split, grow=1)
+        return SplitPane(tree, Col(top, ladder_of(True), grow=1), m.tree_split, grow=1)
+    bottom = SplitPane(below, ladder_of(False), m.ladder_split, height=low)
+    return Col(SplitPane(tree, editor, m.tree_split, grow=1), bottom, grow=1)
 
 
-def _sized(panel: Panel, height: int) -> Col:
-    return Col(panel, height=height, grow=1)
+def _file(m: Bench, on_command: Any) -> Any:
+    if m.path is None:
+        return Text("Pick a file, or ctrl+n for a new one.", style="$muted")
+    language = LANGUAGES.get(m.path.suffix)
+    if isinstance(m.editor, ModalEditorState):
+        return ModalEditor(m.editor, on_command=on_command, language=language, grow=1)
+    return Code(m.editor, language=language, line_numbers=True, selectable=True, grow=1)
 
 
 def _checks(m: Bench) -> Panel:
@@ -131,11 +173,11 @@ def _said(run: Run | None) -> Viewport:
     if run is not None:
         lines += [Text(clean(line), style="$error") for line in run.failure]
         lines += [Text(clean(line), style="$muted") for line in run.printed]
-    return Viewport(Col(*lines), focusable=bool(lines), grow=1, key="said")
+    return Reader(Col(*lines), focusable=bool(lines), grow=1, key="said")
 
 
 def _variables(m: Bench) -> Panel:
-    used = project.variables(m.editor.value, m.env, dict(m.values))
+    used = project.variables(m.editor.text, m.env, dict(m.values))
     width = max((len(v.name) for v in used), default=0)
     lines = [
         Text(
@@ -164,9 +206,10 @@ def _runs(m: Bench, wide: bool, ladder_of: Any) -> Any:
     )
     why = _why(m)
     if wide:
-        return Row(past, why, ladder_of(True), grow=1)
+        return SplitPane(past, Col(why, ladder_of(True)), m.runs_split, grow=1)
     low = max(m.height // 2 - 2, 6)
-    return Col(past, Row(why, ladder_of(False), height=low), grow=1)
+    bottom = SplitPane(why, ladder_of(False), m.ladder_split, height=low)
+    return Col(past, bottom, grow=1)
 
 
 def _why(m: Bench) -> Panel:
@@ -184,7 +227,7 @@ def _why(m: Bench) -> Panel:
     if run.passed is False:
         lines += _changed(run, runs.last_passed(run, m.past))
     return Panel(
-        Viewport(Col(*lines), focusable=True, grow=1, key="why"),
+        Reader(Col(*lines), focusable=True, grow=1, key="why"),
         title=run.name,
         grow=1,
     )
@@ -208,8 +251,11 @@ def _changed(run: Run, before: Run | None) -> list[Any]:
 
 
 def _ladder(m: Bench, open_message: Any, wide: bool) -> Any:
-    width = _LADDER if wide else max(m.width // 2, 30)
-    inner = width - _TIME
+    width = _beside(m.width, m.ladder_split)
+    if wide:
+        room = _beside(m.width, m.tree_split if m.editing else m.runs_split)
+        width = room - 1 - _beside(room, m.ladder_split)
+    inner = max(width - _TIME, 1)
 
     def drawn(row: ladder.Row) -> Text:
         return styled(ladder.arrow(row, inner))
@@ -221,32 +267,49 @@ def _ladder(m: Bench, open_message: Any, wide: bool) -> Any:
         empty="no messages",
         grow=1,
     )
-    if not wide:
-        return Panel(rows, title="ladder", width=width)
     picked = m.messages.current
-    if picked is None:
-        return Panel(rows, title="ladder", width=width)
-    message = Panel(
-        Viewport(_text(picked.message), grow=1, key="message"),
-        title=f"message {m.messages.index + 1}: {picked.text}",
-        grow=1,
-    )
-    return Col(Panel(rows, title="ladder", grow=1), message, width=width)
+    panel = Panel(*_ends(picked, width - 4), rows, title="ladder", grow=1)
+    if not wide:
+        return panel
+    message = Panel(Text(""), title="message", grow=1)
+    if picked is not None:
+        at = m.messages.index  # in the key: each message starts at its top
+        body = _text(picked.message)
+        message = Panel(
+            Reader(body, focusable=True, grow=1, key=("message", at, picked.message)),
+            title=f"message {at + 1}: {picked.text}",
+            grow=1,
+        )
+    return SplitPane(panel, message, m.ladder_split, grow=1)
+
+
+def _ends(row: ladder.Row | None, width: int) -> list[Text]:
+    """The addresses of both sides, over the arrows."""
+    if row is None or not row.remote or width < 1:
+        return []
+    room = width - len(row.local) - len(row.remote)
+    if room < 1:
+        lines = [row.local, f"{row.remote:>{width}}"]
+    else:
+        start = min(_TIME - 7, room - 1)
+        lines = [" " * start + row.local + " " * (room - start) + row.remote]
+    return [Text(line or " ", style="$muted", wrap=False) for line in lines]
 
 
 def _text(message: str) -> Col:
-    return Col(*(Text(line or " ") for line in message.splitlines()))
+    lines = message.splitlines()
+    return Col(*(Text(*highlight_line(line, "sip") or " ") for line in lines))
 
 
 def message_dialog(row: ladder.Row) -> Modal:
-    body = Viewport(_text(row.message), focusable=True, max_height=30)
+    body = Reader(_text(row.message), focusable=True, max_height=30)
     return Modal(body, title=row.text, width=90)
 
 
 def diff_dialog(pair: tuple[Run, Run]) -> Modal:
     """Every message of two runs, line by line."""
     old, new = ("\n\n".join(row.message for row in run.rows) for run in pair)
-    body = Viewport(Diff(old, new), focusable=True, max_height=30)
+    body = Reader(Col(Diff(old, new)), focusable=True, max_height=30)
     when = [f"{run.started[5:10]} {run.clock}" for run in pair]
     title = f"{pair[1].name}: passed {when[0]}, failed {when[1]}"
     if pair[1].passed is not False:

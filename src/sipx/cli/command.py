@@ -137,6 +137,7 @@ def _parser() -> argparse.ArgumentParser:
     bench.set_defaults(transport=None)
     bench.add_argument("folder", nargs="?", default=".", help="default: this one")
     bench.add_argument("--env", metavar="NAME", help="environment to start with")
+    bench.add_argument("--vi", action="store_true", help="start with vi keys")
     return parser
 
 
@@ -300,7 +301,7 @@ def _bench(args: argparse.Namespace) -> int:
         raise ValueError("sipx bench needs a terminal")
     from sipx.cli.bench import app
 
-    app(Path(args.folder), args.env).run()
+    app(Path(args.folder), args.env, vi=args.vi).run()
     return 0
 
 

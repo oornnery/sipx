@@ -6,6 +6,8 @@ import contextlib
 import json
 import sys
 
+from sipx.cli.text import Ends, address
+
 
 class Records:
     """``--json``: a line for each message and each result, as they happen."""
@@ -13,8 +15,19 @@ class Records:
     def __init__(self) -> None:
         self._out = sys.stdout  # a scenario's own prints go elsewhere
 
-    def message(self, scenario: str, at: float, sent: bool, text: str) -> None:
-        self._write("message", scenario, at=round(at, 3), sent=sent, text=text)
+    def message(
+        self, scenario: str, at: float, sent: bool, text: str, ends: Ends
+    ) -> None:
+        local, remote = map(address, ends)
+        self._write(
+            "message",
+            scenario,
+            at=round(at, 3),
+            sent=sent,
+            local=local,
+            remote=remote,
+            text=text,
+        )
 
     def result(
         self,

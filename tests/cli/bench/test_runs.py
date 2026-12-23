@@ -124,6 +124,7 @@ def test_a_run_folder_that_is_a_link_is_left_out(tmp_path) -> None:
         record("result", passed=True, seconds="x", failure=[], printed=[]),
         record("result", passed=True, seconds=1, failure=[5], printed=[]),
         record("message", at=0, sent=True, text=5),
+        record("message", at=0, sent=True, text="x", remote=5),
         record("message", scenario=["a"], at=0, sent=True, text="x"),
         record("result", passed=True, seconds=1, failure=["\ud800"], printed=[]),
         record("message", scenario="a\0", at=0, sent=True, text="x"),

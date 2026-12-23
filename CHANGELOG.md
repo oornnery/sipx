@@ -1,5 +1,33 @@
 # CHANGELOG
 
+## 5.0.12 - 2026-12-23
+
+### Added
+
+- `sipx bench`: the mouse, `ctrl+c` in the editor and `c` in the ladder copy text.
+
+### Changed
+
+- `sipx bench`: the ladder and the message are side by side, below the editor and
+  the checks. `tab` goes from the ladder to the message, and the arrows scroll it.
+
+## 5.0.11 - 2026-12-23
+
+### Added
+
+- `sipx bench`: vi keys in the editor, with `f4` or `--vi`.
+- `sipx bench`: the panels change width, with the mouse or `ctrl+←` and `ctrl+→`.
+- `sipx bench`: the ladder shows the addresses of both sides, and the messages are
+  coloured. Runs kept by an earlier version have no addresses.
+- `sipx run --json` and `sipx send --json`: `local` and `remote` in each message.
+
+## 5.0.10 - 2026-12-23
+
+### Fixed
+
+- `sipx bench`: enter keeps the indentation of the line. The `tui` extra needs
+  tuitela 0.3.11.
+
 ## 5.0.9 - 2026-12-23
 
 ### Fixed

@@ -116,7 +116,7 @@ class Uas:
         offered = reliable and OPTION_TAG in option_tags(request, "Supported")
         if not (required or offered):
             response = _with_received(response, request, exchange.source)
-            await self._emit("outgoing_response", response)
+            await self._emit("outgoing_response", response, exchange.remote)
             actions = exchange.tx.respond(response, loop.time())
             self._rings(exchange, response)
             await self._perform(exchange, actions)
@@ -130,7 +130,7 @@ class Uas:
         exchange.early[response.to_tag] = self.dialogs.setdefault(early.id, early)
         response = _with_received(response, request, exchange.source)
         key = (request.call_id, rseq, request.cseq.number)
-        await self._emit("outgoing_response", response)
+        await self._emit("outgoing_response", response, exchange.remote)
         actions = exchange.tx.respond(response, loop.time())
         self._rings(exchange, response)
         acked = self._unacked[key] = loop.create_future()
@@ -209,7 +209,7 @@ class Uas:
     def _on_request(self: AsyncUserAgent, request: Request, source: Address) -> None:
         """Match ``request`` to its transaction, or start one if there is room."""
         if request.method == "ACK":
-            self.spawn(self._on_ack(request))
+            self.spawn(self._on_ack(request, source))
             return
         try:
             key = server_key(request)
@@ -274,7 +274,7 @@ class Uas:
         timers = self.spawn(self._run_timers(exchange, forget))
         error: Exception | None = None
         try:
-            await self._emit("incoming_request", request)
+            await self._emit("incoming_request", request, exchange.source)
             # §8.2.2.2: the same request reaching us twice by different paths
             # (a fork that merged, or a loop) shares From tag, Call-ID and
             # CSeq but not the branch. Only the first copy is answered.
@@ -287,7 +287,7 @@ class Uas:
                 trying = Response.for_request(request, 100)
                 trying = _with_received(trying, request, exchange.source)
                 if tx.state == "proceeding":
-                    await self._emit("outgoing_response", trying)
+                    await self._emit("outgoing_response", trying, exchange.remote)
                 if tx.state == "proceeding":
                     await self._perform(exchange, tx.respond(trying, loop.time()))
             if request.method == "INVITE" and tx.state != "proceeding":
@@ -337,7 +337,7 @@ class Uas:
             dialog = self._complete_2xx(request, response)
         error: Exception | None = None
         try:
-            await self._emit("outgoing_response", response)
+            await self._emit("outgoing_response", response, exchange.remote)
         except Exception as exc:
             if not invite:  # the client times out; an INVITE would ring on
                 raise
@@ -376,11 +376,11 @@ class Uas:
                     TransactionError("the INVITE ended before the PRACK")
                 )
 
-    async def _on_ack(self: AsyncUserAgent, request: Request) -> None:
+    async def _on_ack(self: AsyncUserAgent, request: Request, source: Address) -> None:
         try:
             key = server_key(request)
         except TransactionError:
-            await self._emit("incoming_request", request)
+            await self._emit("incoming_request", request, source)
             return
         exchange = self._server_exchanges.get(key)
         loop = asyncio.get_running_loop()
@@ -399,7 +399,7 @@ class Uas:
                 event.set()  # before the hook, which may hang up
             waited = dialog is None or event is not None
         if waited:
-            await self._emit("incoming_request", request)
+            await self._emit("incoming_request", request, source)
         if exchange is not None:  # ACK for a non-2xx final
             self.spawn(
                 self._perform(exchange, exchange.tx.receive(request, loop.time()))
@@ -647,7 +647,7 @@ class Uas:
         async def send() -> None:
             # Sent first: a hook that raises must not leave the INVITE open.
             await self._perform(exchange, actions)
-            await self._emit("outgoing_response", terminated)
+            await self._emit("outgoing_response", terminated, exchange.remote)
 
         self.spawn(send())
         self._drop_early(exchange)

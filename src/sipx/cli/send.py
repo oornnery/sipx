@@ -26,7 +26,7 @@ from sipx import (
     redact,
 )
 from sipx.cli.records import Records
-from sipx.cli.text import Line, clean, emit
+from sipx.cli.text import Ends, Line, address, clean, emit
 from sipx.core.auth import AuthDigest
 from sipx.core.message import (
     new_branch,
@@ -48,6 +48,8 @@ from sipx.transport import (
 
 type Show = Callable[[bytes, bool, str], None]
 """Gets each message, whether it was sent, and where to or after how long."""
+type ShowBetween = Callable[[bytes, bool, str, Ends], None]
+"""The same, and the addresses of both sides."""
 
 VARIABLE = re.compile(r"\{\{\s*([\w.-]+)\s*\}\}")
 _STATUS = re.compile(rb"SIP/2\.0 (\d{3})")
@@ -106,9 +108,8 @@ def _no_value(name: str) -> str:
 
 
 def _made(local: Address, transport: str) -> dict[str, str]:
-    host = f"[{local[0]}]" if ":" in local[0] else local[0]
     return {
-        "local": f"{host}:{local[1]}",
+        "local": address(local),
         "local_ip": local[0],
         "transport": transport.upper(),
         "branch": new_branch(),
@@ -150,10 +151,10 @@ async def send(
     loop = asyncio.get_running_loop()
     started = loop.time()
 
-    def show(data: bytes, sent: bool, where: str) -> None:
+    def show(data: bytes, sent: bool, where: str, ends: Ends) -> None:
         if records:
             text = "\n".join(redact(data).splitlines()).rstrip()
-            records.message(name, loop.time() - started, sent, text)
+            records.message(name, loop.time() - started, sent, text, ends)
         else:
             mark = "→" if sent else "←"
             emit([[(f"{mark} {where}", "muted")], *_shown(data), []])
@@ -177,7 +178,7 @@ async def _exchange(
     env: Mapping[str, str],
     args: argparse.Namespace,
     auth: tuple[str, str] | None,
-    show: Show,
+    show_between: ShowBetween,
 ) -> int:
     remote = await _destination(text, args, env)
     bind = None
@@ -185,6 +186,10 @@ async def _exchange(
         bind = ("::" if ":" in remote[0] else "0.0.0.0", 0)
     async with create_transport(args.transport, bind, tls_ca=args.tls_ca) as transport:
         local = await _local(transport, remote)
+
+        def show(data: bytes, sent: bool, where: str) -> None:
+            show_between(data, sent, where, (local, remote))
+
         where = f"{args.transport} {remote[0]}:{remote[1]}"
 
         async def put(data: bytes) -> None:
