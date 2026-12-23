@@ -241,7 +241,7 @@ wheels = [
 
 [[package]]
 name = "sipx"
-version = "5.0.5"
+version = "5.0.6"
 source = { editable = "." }
 
 [package.optional-dependencies]

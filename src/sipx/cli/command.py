@@ -1,7 +1,8 @@
 """The arguments of the ``sipx`` command, and its one-shot requests.
 
 The password comes from ``SIPX_PASSWORD`` or a prompt, never from a flag.
-The exit code is 0 after a 2xx, 1 on a failure and 2 on bad arguments.
+The exit code is 0 after a 2xx, or when every scenario passed, 1 on a failure
+and 2 on bad arguments.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from pathlib import Path
 from sipx import (
     URI,
     AsyncUserAgent,
+    EventHooks,
     HookEvent,
     Request,
     Response,
@@ -28,6 +30,7 @@ from sipx.cli.answer import AnswerJob
 from sipx.cli.audio import DIGITS
 from sipx.cli.call import DEFAULT_DURATION, CallJob
 from sipx.cli.job import Job
+from sipx.cli.run import RunJob
 from sipx.cli.send import load_env, send
 from sipx.cli.text import clean
 from sipx.cli.watch import WatchJob
@@ -40,6 +43,8 @@ _EVENTS: tuple[HookEvent, ...] = (
     "incoming_request",
     "outgoing_response",
 )
+# What --env may say of the account and the server, when no option does.
+_ACCOUNT = ("aor", "user", "proxy", "transport", "tls_ca", "tls_cert", "tls_key")
 
 
 def _trace(message: Request | Response) -> None:
@@ -124,6 +129,7 @@ def _parser() -> argparse.ArgumentParser:
     watch = command("watch", "show who is in a call (BLF)")
     watch.set_defaults(job=WatchJob)
     watch.add_argument("names", nargs="+", metavar="uri", help="URI, or 1002 at --aor")
+    _add_run(command("run", "run the test scenarios of a folder"))
     _add_send(commands.add_parser("send", help="send the SIP message of a file"))
     return parser
 
@@ -132,7 +138,9 @@ _PLAY = "8 kHz 16-bit mono WAV to play once"
 
 
 def _add_transport(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--transport", choices=("udp", "tcp", "tls"), default="udp")
+    parser.add_argument(
+        "--transport", choices=("udp", "tcp", "tls"), help="default: udp"
+    )
     parser.add_argument(
         "--tls-ca", metavar="PEM", help="authorities to trust, not the system's"
     )
@@ -156,14 +164,26 @@ def _add_call(call: argparse.ArgumentParser) -> None:
     output.add_argument("--json", action="store_true", help="print the result as JSON")
 
 
-def _add_send(added: argparse.ArgumentParser) -> None:
-    added.set_defaults(command="send")
-    added.add_argument("file", help="the message, with {{variables}}")
-    added.add_argument("--to", metavar="URI", help="default: the Request-URI")
+def _add_variables(added: argparse.ArgumentParser) -> None:
     added.add_argument("--env", help="variables: a TOML file, or NAME in envs/")
     added.add_argument(
         "--var", type=_variable, action="append", default=[], metavar="NAME=VALUE"
     )
+
+
+def _add_run(run: argparse.ArgumentParser) -> None:
+    run.add_argument("path", help="a .py file with scenarios, or a folder of them")
+    _add_variables(run)
+    run.add_argument(
+        "--timeout", type=float, default=30.0, help="seconds for each scenario"
+    )
+
+
+def _add_send(added: argparse.ArgumentParser) -> None:
+    added.set_defaults(command="send")
+    added.add_argument("file", help="the message, with {{variables}}")
+    added.add_argument("--to", metavar="URI", help="default: the Request-URI")
+    _add_variables(added)
     _add_transport(added)
     added.add_argument("--timeout", type=float, default=5.0, help="seconds to wait")
 
@@ -177,7 +197,10 @@ def _auth(args: argparse.Namespace) -> tuple[str, str] | None:
     user = args.user or (URI.parse(args.aor).user if args.aor else None)
     password = os.environ.get("SIPX_PASSWORD")
     if password is None and (args.user or _registers(args)):
-        password = getpass.getpass("SIP password: ")
+        try:
+            password = getpass.getpass("SIP password: ")
+        except EOFError:
+            raise ValueError("no password: set SIPX_PASSWORD") from None
     if not password:
         return None
     if not user:
@@ -185,16 +208,16 @@ def _auth(args: argparse.Namespace) -> tuple[str, str] | None:
     return user, password
 
 
-async def _run(
-    args: argparse.Namespace, auth: tuple[str, str] | None, job: Job | None
-) -> int:
+def _agent(
+    args: argparse.Namespace, auth: tuple[str, str] | None, *added: EventHooks
+) -> AsyncUserAgent:
     hooks: dict[HookEvent, list[Hook]] = {name: [] for name in _EVENTS}
     if args.trace:
         hooks = {name: [_trace] for name in _EVENTS}
-    if isinstance(job, CallJob):
-        for name, added in job.ladder.hooks().items():
-            hooks[name] += added
-    async with AsyncUserAgent(
+    for more in added:
+        for name, functions in more.items():
+            hooks[name] += functions
+    return AsyncUserAgent(
         args.aor,
         auth=auth,
         event_hooks=hooks,
@@ -204,15 +227,42 @@ async def _run(
         tls_ca=args.tls_ca,
         tls_cert=args.tls_cert,
         tls_key=args.tls_key,
-    ) as ua:
+    )
+
+
+async def _run(
+    args: argparse.Namespace, auth: tuple[str, str] | None, job: Job | None
+) -> int:
+    added = [job.ladder.hooks()] if isinstance(job, CallJob) else []
+    async with _agent(args, auth, *added) as ua:
         return await (args.run(ua, args) if job is None else job.run(ua))
 
 
+def _scenarios(args: argparse.Namespace, env: dict[str, str]) -> int:
+    for name in _ACCOUNT:  # an option wins over the file
+        if getattr(args, name) is None:
+            setattr(args, name, env.get(name))
+    args.transport = args.transport or "udp"
+    auth = _auth(args)
+    try:
+        job = RunJob(args, env, lambda hooks: _agent(args, auth, hooks))
+        if not args.trace and live.available():
+            return live.show(job, job.work)
+        return asyncio.run(job.work())
+    except SystemExit as error:  # in a file being loaded, a handler or a task
+        raise ValueError("a scenario file called sys.exit()") from error
+
+
 def _start(args: argparse.Namespace) -> int:
+    env: dict[str, str] = {}
+    if args.command in ("send", "run"):
+        env = (load_env(args.env) if args.env else {}) | dict(args.var)
+    if args.command == "run":
+        return _scenarios(args, env)
+    args.transport = args.transport or "udp"
     if args.command == "send":
-        env = load_env(args.env) if args.env else {}
         text = Path(args.file).read_text(encoding="utf-8")
-        return asyncio.run(send(text, env | dict(args.var), args))
+        return asyncio.run(send(text, env, args))
     auth = _auth(args)
     job: Job | None = args.job(args) if args.job else None
     plain = args.trace or getattr(args, "json", False)

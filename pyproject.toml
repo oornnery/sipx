@@ -1,6 +1,6 @@
 [project]
 name = "sipx"
-version = "5.0.5"
+version = "5.0.6"
 description = "SIP for Python: a sans-I/O core and an async user agent"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -65,6 +65,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
 "examples/**" = ["T201"]  # printing is what an example does
+"examples/scenarios/**" = ["S101"]  # a scenario checks with assert
 "src/sipx/cli/**" = ["T201"]
 
 [tool.pytest.ini_options]

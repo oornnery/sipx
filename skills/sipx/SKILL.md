@@ -15,7 +15,7 @@ The library is experimental and its API changes between versions. Never guess a 
 python -c "import sipx; print(sipx.__version__); help(sipx.AsyncUserAgent.call)"
 ```
 
-This page is for 5.0.5. Before 5.0.2 the command has no `answer`, `watch`, `send`, `--ladder` or `--json`, and
+This page is for 5.0.6, the first with `sipx run`. Before 5.0.2 the command has no `answer`, `watch`, `send`, `--ladder` or `--json`, and
 before 5.0.3 there is no TLS.
 
 Pick by the job:
@@ -235,7 +235,7 @@ ua = AsyncUserAgent("sip:1001@pbx.example", event_hooks=hooks)
 
 ## The command
 
-`pip install "sipx[tui]"` adds live screens to `call`, `answer` and `watch`. In a script or an agent session the
+`pip install "sipx[tui]"` adds live screens to `call`, `answer`, `watch` and `run`. In a script or an agent session the
 output is plain text.
 
 ```bash
@@ -248,6 +248,7 @@ sipx call sip:600@pbx.example --aor sip:1001@pbx.example --json
 sipx answer --aor sip:1002@pbx.example
 sipx watch 1001 1002 --aor sip:1003@pbx.example
 sipx send broken.sip --to sip:127.0.0.1:5060
+sipx run scenarios/ --env lab
 ```
 
 - The exit code is 0 on success, 1 when the call or request failed and 2 for wrong arguments.
@@ -261,6 +262,33 @@ sipx send broken.sip --to sip:127.0.0.1:5060
   `sipx answer --port 5070`, then `sipx call sip:test@127.0.0.1:5070` from another terminal.
 - In plain output `call` hangs up after 10 seconds, or after `--duration`. `answer` and `watch` run until Ctrl-C: in
   a script, wrap them in `timeout`.
+
+### Scenarios
+
+For tests against a real server, write scenarios and run them with `sipx run`. With pytest and no server, use the
+test above.
+
+```python
+from sipx.bench import scenario
+from sipx.rtp import RtpSession
+
+
+@scenario
+async def call_ivr(ua, env):
+    """The IVR answers and hears the digits."""
+    async with RtpSession() as rtp, ua.call(env.ivr, rtp) as call:
+        await rtp.send_dtmf("4")
+        await rtp.send_dtmf("2")
+    assert call.report.status_code == 200
+    assert call.report.setup_seconds < 2
+```
+
+- `env.ivr` comes from `ivr = "sip:700@pbx.example"` in `envs/lab.toml` (`--env lab`) or from `--var`. Values are
+  text. `aor`, `user`, `proxy`, `transport`, `tls_ca`, `tls_cert` and `tls_key` in that file set up `ua`. Never put
+  the password there: it comes from `SIPX_PASSWORD`.
+- `ua` is new for each scenario and is not registered: use `async with ua.register():` when the test needs it.
+- A failure shows the line, the values it compared and the path of its messages in `runs/`. Exit code 1 when any
+  fails.
 
 ## When it fails
 

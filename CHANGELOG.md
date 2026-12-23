@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 5.0.6 - 2026-12-23
+
+### Added
+
+- `sipx run`: runs the scenarios of a file or a folder, SIP tests written as
+  `async def` with `@scenario` from `sipx.bench`. A failure shows the line, the
+  values compared and where its messages were saved. The exit code is 1 when any
+  fails.
+
 ## 5.0.5 - 2026-12-23
 
 ### Added

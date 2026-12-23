@@ -195,6 +195,7 @@ sipx call uri [--dtmf DIGITS] [--duration 10] [--play WAV] [--ladder | --json]
 sipx answer [--port PORT] [--ring 1] [--play WAV]
 sipx watch 1001 1002 ...
 sipx send file.sip [--to uri] [--env NAME] [--var name=value]
+sipx run scenarios/ [--env NAME] [--var name=value] [--timeout 30]
 ```
 
 All but `send` take `--aor`, `--user`, `--proxy`, `--transport udp|tcp|tls` and
@@ -202,7 +203,7 @@ All but `send` take `--aor`, `--user`, `--proxy`, `--transport udp|tcp|tls` and
 `--tls-cert` and `--tls-key` for all but `send`. The password comes from `SIPX_PASSWORD`; `register`, `--user` and
 `answer --aor` ask for it when that is unset.
 
-`pip install "sipx[tui]"` adds a live screen to `call`, `answer` and `watch`,
+`pip install "sipx[tui]"` adds a live screen to `call`, `answer`, `watch` and `run`,
 drawn below the prompt: call state, audio levels, digits, and keys to dial,
 hold, show the SIP ladder and hang up. With the ladder open, the up and down
 arrows pick a message and show its text, credentials masked, and page up and
@@ -235,6 +236,59 @@ Content-Length: {{length}}
 
 The exit code is 0 on success, 1 when the call or request failed, 2 for wrong
 arguments and 130 after Ctrl-C in plain text.
+
+### Scenarios
+
+`sipx run` runs SIP tests written in Python. A scenario is an `async def` that
+gets an open agent and the variables of `--env` and `--var`. It passes when it
+returns and fails when it raises:
+
+```python
+from sipx.bench import scenario
+from sipx.rtp import RtpSession
+
+
+@scenario
+async def call_ivr(ua, env):
+    """The IVR answers and hears the digits."""
+    async with RtpSession() as rtp, ua.call(env.ivr, rtp) as call:
+        await rtp.send_dtmf("4")
+        await rtp.send_dtmf("2")
+    assert call.report.status_code == 200
+    assert call.report.setup_seconds < 2
+```
+
+```toml
+# envs/lab.toml
+aor = "sip:1001@pbx.example"
+ivr = "sip:700@pbx.example"
+```
+
+```text
+$ sipx run scenarios/ --env lab
+✓ call_ivr                       2.4 s
+✗ transfer                       5.0 s
+    scenarios/transfer.py:14
+    assert result.status_code == 200
+      result.status_code = 603
+    trace: runs/2026-12-23-140211/transfer.sip
+
+1 passed  1 failed
+```
+
+- `sipx run` takes a file or a folder. Files whose name starts with `_` are not
+  run: the others import them.
+- `aor`, `user`, `proxy`, `transport`, `tls_ca`, `tls_cert` and `tls_key` in the
+  env file set up the agent, unless the option is given. The password comes from
+  `SIPX_PASSWORD`.
+- Scenarios run one after the other, each with a new agent. One that takes
+  longer than `--timeout` seconds fails.
+- An `assert` that fails in a handler or in `ua.spawn()` also fails the scenario,
+  and so does one in a file they import.
+- A failure leaves its messages in `runs/`, credentials masked.
+- The exit code is 0 when all pass and 1 when any fails.
+
+[`examples/scenarios/`](examples/scenarios/) runs without a server.
 
 More in [`examples/`](examples/): each script says how to run it.
 

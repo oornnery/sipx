@@ -5,11 +5,11 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Pending
 
-- [ ] `sipx run`: a test plan in a file
 - [ ] `sipx bench`: requests, scripts and templates in a full-screen editor
 
 ## Done
 
+- [x] `sipx run`: SIP tests in Python, from the terminal or CI (5.0.6)
 - [x] read the messages in the ladder of `sipx call` (5.0.5)
 - [x] a skill that teaches the library, `skills/sipx` (5.0.4)
 - [x] TLS: `transport="tls"`, `sips:`, certificate check, own CA (5.0.3)

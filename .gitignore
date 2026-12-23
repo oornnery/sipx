@@ -81,6 +81,9 @@ lab.crt
 .*_cache/
 *.log
 
+# Messages of failed scenarios (sipx run)
+/runs/
+
 artifacts/
 
 # Agent scratch / evidence dirs (not project artifacts)
