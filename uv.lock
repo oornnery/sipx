@@ -241,8 +241,13 @@ wheels = [
 
 [[package]]
 name = "sipx"
-version = "5.0.1"
+version = "5.0.2"
 source = { editable = "." }
+
+[package.optional-dependencies]
+tui = [
+    { name = "tuitela" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -252,10 +257,13 @@ dev = [
     { name = "pytest-cov" },
     { name = "ruff" },
     { name = "taskipy" },
+    { name = "tuitela" },
     { name = "ty" },
 ]
 
 [package.metadata]
+requires-dist = [{ name = "tuitela", marker = "extra == 'tui'", specifier = ">=0.3.9,<0.4" }]
+provides-extras = ["tui"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -265,6 +273,7 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "ruff", specifier = ">=0.15.16" },
     { name = "taskipy", specifier = ">=1.14.1" },
+    { name = "tuitela", specifier = ">=0.3.9,<0.4" },
     { name = "ty", specifier = ">=0.0.44" },
 ]
 
@@ -317,6 +326,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/12/64/da524626d3b9cc40c168a13da8335fe1c51be12c0a63685cc6db7308daae/tomli-2.4.1-cp314-cp314t-win_amd64.whl", hash = "sha256:2c1c351919aca02858f740c6d33adea0c5deea37f9ecca1cc1ef9e884a619d26", size = 121196, upload-time = "2026-03-25T20:22:01.169Z" },
     { url = "https://files.pythonhosted.org/packages/5a/cd/e80b62269fc78fc36c9af5a6b89c835baa8af28ff5ad28c7028d60860320/tomli-2.4.1-cp314-cp314t-win_arm64.whl", hash = "sha256:eab21f45c7f66c13f2a9e0e1535309cee140182a9cdae1e041d02e47291e8396", size = 100393, upload-time = "2026-03-25T20:22:02.137Z" },
     { url = "https://files.pythonhosted.org/packages/7b/61/cceae43728b7de99d9b847560c262873a1f6c98202171fd5ed62640b494b/tomli-2.4.1-py3-none-any.whl", hash = "sha256:0d85819802132122da43cb86656f8d1f8c6587d54ae7dcaf30e90533028b49fe", size = 14583, upload-time = "2026-03-25T20:22:03.012Z" },
+]
+
+[[package]]
+name = "tuitela"
+version = "0.3.9"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/50/8e/4bffaf77669982d3c66affee1fe7bdc82e5f9444b04d3342c9ae3622bc7f/tuitela-0.3.9.tar.gz", hash = "sha256:1675968754e929f4251129dd2b9b84b026dcbfe35262b62dcb28a931ac7c04ce", size = 523861, upload-time = "2026-12-23T03:46:40.503Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/58/0b/1aab02e6a2337f05f5025ba7ffabd5bab7fadc651b72a02787e77bfe457c/tuitela-0.3.9-py3-none-any.whl", hash = "sha256:e640ea13ac912a97c82bcc956c551e8b43cfda83f987e916e5ec2c9cf4c5c6df", size = 582204, upload-time = "2026-12-23T03:46:38.937Z" },
 ]
 
 [[package]]

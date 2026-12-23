@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 5.0.2 - 2026-12-23
+
+### Added
+
+- `sipx answer`, `sipx watch` (BLF) and `sipx send`, which sends the message of
+  a file as written.
+- `sipx call`: `--play`, `--ladder` and `--json`.
+- The `tui` extra: live screens for `call`, `answer` and `watch`.
+- `DialogEntry.remote`: who the other side of a watched call is.
+
+### Fixed
+
+- `RtpSession` dropped all audio and digits of a peer with two addresses that
+  first sent from the other one and then from the one in its SDP.
+- Closing the user agent right after giving up a ringing call sends the CANCEL;
+  before, the phone went on ringing.
+- Control characters in a peer's reason phrase no longer reach the terminal.
+
 ## 5.0.1 - 2026-12-23
 
 - A `tel:` target with a `sips:` address in `aor` raises `TransportError`, like

@@ -1,6 +1,6 @@
 [project]
 name = "sipx"
-version = "5.0.1"
+version = "5.0.2"
 description = "SIP for Python: a sans-I/O core and an async user agent"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -15,6 +15,9 @@ classifiers = [
     "Topic :: Communications :: Internet Phone",
     "Typing :: Typed",
 ]
+
+[project.optional-dependencies]
+tui = ["tuitela>=0.3.9,<0.4"]  # the live screens of the command line
 
 [project.scripts]
 sipx = "sipx.cli:main"
@@ -38,6 +41,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.15.16",
     "taskipy>=1.14.1",
+    "tuitela>=0.3.9,<0.4",
     "ty>=0.0.44",
 ]
 
@@ -61,7 +65,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
 "examples/**" = ["T201"]  # printing is what an example does
-"src/sipx/cli.py" = ["T201"]
+"src/sipx/cli/**" = ["T201"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

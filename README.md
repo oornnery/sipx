@@ -173,12 +173,46 @@ and who ended the call. A refused call raises `StatusError` with `.response` and
 sipx register [uri] [--expires 3600]
 sipx options uri
 sipx message uri text
-sipx call uri [--dtmf DIGITS] [--duration 10]
+sipx call uri [--dtmf DIGITS] [--duration 10] [--play WAV] [--ladder | --json]
+sipx answer [--port PORT] [--ring 1] [--play WAV]
+sipx watch 1001 1002 ...
+sipx send file.sip [--to uri] [--env NAME] [--var name=value]
 ```
 
-All take `--aor`, `--user`, `--proxy`, `--transport udp|tcp` and `--trace`. The
-password comes from `SIPX_PASSWORD`; `register` and `--user` ask for it when
-that is unset.
+All but `send` take `--aor`, `--user`, `--proxy`, `--transport udp|tcp` and
+`--trace`. The password comes from `SIPX_PASSWORD`; `register`, `--user` and
+`answer --aor` ask for it when that is unset.
+
+`pip install "sipx[tui]"` adds a live screen to `call`, `answer` and `watch`,
+drawn below the prompt: call state, audio levels, digits, and keys to dial,
+hold, show the SIP ladder and hang up. In a pipe, with `--json` or `--trace`, or
+without the extra, the output is plain text.
+
+- `call` hangs up after 10 seconds, or when you press `q` on the live screen.
+  `--ladder` prints who sent what and when, `--json` the result for a script.
+- `answer` registers when `--aor` is given and otherwise only listens.
+- `watch` shows who is in a call (BLF, the `dialog` event). A bare name is at
+  the domain of `--aor`.
+- `send` sends a file exactly as written, right or wrong, and prints the
+  answers. It does not answer a challenge or acknowledge an INVITE.
+
+A file for `send` can use `{{local}}`, `{{transport}}`, `{{branch}}`, `{{tag}}`,
+`{{call_id}}` and `{{length}}`, filled in for each run, and any name given by
+`--var` or by the TOML file of `--env` (`--env lab` reads `envs/lab.toml`):
+
+```text
+OPTIONS sip:{{user}}@127.0.0.1 SIP/2.0
+Via: SIP/2.0/{{transport}} {{local}};branch={{branch}};rport
+Max-Forwards: 70
+From: <sip:me@{{local}}>;tag={{tag}}
+To: <sip:{{user}}@127.0.0.1>
+Call-ID: {{call_id}}
+CSeq: 1 OPTIONS
+Content-Length: {{length}}
+```
+
+The exit code is 0 on success, 1 when the call or request failed, 2 for wrong
+arguments and 130 after Ctrl-C in plain text.
 
 More in [`examples/`](examples/): each script says how to run it.
 
@@ -190,7 +224,7 @@ More in [`examples/`](examples/): each script says how to run it.
 | `src/sipx/core/`      | sans-I/O protocol: messages, SDP, dialogs, auth, RTP |
 | `src/sipx/transport/` | UDP and TCP                                          |
 | `src/sipx/rtp.py`     | `RtpSession`                                         |
-| `src/sipx/cli.py`     | the `sipx` command                                   |
+| `src/sipx/cli/`       | the `sipx` command                                   |
 
 `import sipx` gives the public API.
 

@@ -13,7 +13,7 @@ def test_round_trip() -> None:
         "partial",
         (
             DialogEntry("d1", "confirmed", "c@h", "l", "r", "initiator"),
-            DialogEntry("d2", "trying"),
+            DialogEntry("d2", "trying", remote="sip:alice@example.com"),
         ),
     )
     assert parse_dialog_info(document.to_xml()) == document
