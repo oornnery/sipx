@@ -47,6 +47,12 @@ def test_negotiate() -> None:
     assert expiry_delay(90) == 60
 
 
+def test_negotiate_respects_the_min_se_of_the_request() -> None:
+    asked = invite("Supported: timer", "Min-SE: 1800;x=y")
+    assert negotiate(asked, wanted=600) == SessionExpires(1800, "uac")
+    assert negotiate(invite("Min-SE: x"), wanted=600) == SessionExpires(600, "uas")
+
+
 def test_huge_delta_is_refused() -> None:
     huge = "9" * 5000
     with pytest.raises(ParseError):

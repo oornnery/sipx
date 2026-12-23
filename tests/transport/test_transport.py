@@ -85,6 +85,33 @@ async def test_tcp_ping_gets_pong() -> None:
         writer.close()
 
 
+@pytest.mark.parametrize("pongs", [1, 2])
+async def test_tcp_pongs_keep_the_connection_and_get_no_answer(pongs: int) -> None:
+    received = bytearray()
+    done = asyncio.Event()
+
+    async def registrar(reader, writer) -> None:
+        await reader.readexactly(4)  # our ping
+        for _ in range(pongs):
+            writer.write(b"\r\n")
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(1.2)  # past the message deadline
+        writer.write(MESSAGE)
+        received.extend(await reader.read())
+        writer.close()
+        done.set()
+
+    server = await asyncio.start_server(registrar, *LOCAL)
+    remote = server.sockets[0].getsockname()[:2]
+    async with server, TCPTransport(limits=Limits(max_stream_message_seconds=1)) as ua:
+        await ua.send(b"\r\n\r\n", remote)
+        assert (await receive(ua)).data == MESSAGE
+        await ua.close()
+        async with asyncio.timeout(2):
+            await done.wait()
+    assert received == b""  # two pongs are not a ping
+
+
 async def test_tcp_bad_framing_closes_connection() -> None:
     async with TCPTransport() as server:
         await server.listen(LOCAL)
@@ -103,6 +130,17 @@ async def test_tcp_connect_refused() -> None:
     async with TCPTransport() as client:
         with pytest.raises(TransportError):
             await client.send(MESSAGE, closed_port)
+
+
+async def test_tcp_send_on_a_connection_already_gone(monkeypatch) -> None:
+    async with TCPTransport() as client:
+
+        async def dropped(remote):  # the reader dropped it before send resumed
+            return remote
+
+        monkeypatch.setattr(client, "connect", dropped)
+        with pytest.raises(TransportError):
+            await client.send(MESSAGE, ("127.0.0.1", 9))
 
 
 async def test_connect_timeout_regression_issue_6(monkeypatch) -> None:
@@ -222,6 +260,79 @@ async def test_server_closes_connections_that_do_not_finish_a_message() -> None:
         assert 0.9 < time.monotonic() - started < 2
         silent.close()
         writer.close()
+
+
+async def stalled_client(server: TCPTransport):
+    """A connection to ``server`` that never reads, and its address there."""
+    sock = socket.socket()
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    sock.setblocking(False)
+    await asyncio.get_running_loop().sock_connect(sock, server.local_address)
+    _, writer = await asyncio.open_connection(sock=sock, limit=1024)
+    writer.transport.pause_reading()
+    await asyncio.sleep(0.05)  # let the server accept it
+    return writer, writer.get_extra_info("sockname")[:2]
+
+
+async def test_pings_of_a_chunk_get_one_write(monkeypatch) -> None:
+    writes: list[bytes] = []
+    write = asyncio.StreamWriter.write
+
+    def counting(writer, data) -> None:
+        writes.append(data)
+        write(writer, data)
+
+    async with TCPTransport(LOCAL) as server:
+        reader, writer = await asyncio.open_connection(*server.local_address)
+        monkeypatch.setattr(asyncio.StreamWriter, "write", counting)
+        writer.transport.write(b"\r\n\r\n" * 100 + MESSAGE)
+        assert (await receive(server)).data == MESSAGE
+        async with asyncio.timeout(2):
+            assert await reader.readexactly(200) == b"\r\n" * 100
+        assert writes == [b"\r\n" * 100]
+        writer.close()
+
+
+async def test_send_to_a_peer_that_does_not_read_fails() -> None:
+    limits = Limits(max_stream_message_seconds=1)
+    async with TCPTransport(LOCAL, limits=limits) as server:
+        writer, remote = await stalled_client(server)
+        async with asyncio.timeout(3):
+            results = await asyncio.gather(
+                server.send(bytes(32_000_000), remote),
+                server.send(MESSAGE, remote),
+                return_exceptions=True,
+            )
+        assert [type(result) for result in results] == [TransportError] * 2
+        assert remote not in server._writers
+        writer.transport.abort()
+
+
+async def test_close_does_not_wait_for_a_peer_that_does_not_read() -> None:
+    server = await TCPTransport(LOCAL).open()
+    writer, remote = await stalled_client(server)
+    sending = asyncio.create_task(server.send(bytes(32_000_000), remote))
+    await asyncio.sleep(0.1)
+    async with asyncio.timeout(3):
+        await server.close()
+        with pytest.raises(TransportError):
+            await sending
+    writer.transport.abort()
+
+
+async def test_close_flushes_what_was_written() -> None:
+    server = await TCPTransport(LOCAL).open()
+    reader, writer = await asyncio.open_connection(*server.local_address)
+    await asyncio.sleep(0.05)
+    remote = writer.get_extra_info("sockname")[:2]
+    size = 4_000_000  # more than the socket buffers hold
+    sending = asyncio.create_task(server.send(bytes(size), remote))
+    await asyncio.sleep(0)  # written, not yet flushed
+    closing = asyncio.create_task(server.close())
+    async with asyncio.timeout(3):
+        assert len(await reader.read()) == size
+        await asyncio.gather(sending, closing, return_exceptions=True)
+    writer.close()
 
 
 def test_create_transport() -> None:

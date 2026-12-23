@@ -310,6 +310,21 @@ def test_name_address_reads_tel_as_user_phone_only_when_asked() -> None:
     assert (bare.uri.user, bare.tag) == ("+5511", "2")
 
 
+@pytest.mark.parametrize(
+    "value",
+    ["<sip:a@h.com> ;tag=1", "<sip:a@h.com>\t; tag=1", '"A"\t<sip:a@h.com>;tag=1'],
+)
+def test_white_space_around_brackets_and_parameters(value: str) -> None:
+    address = NameAddress.parse(value)
+    assert (address.uri.host, address.tag) == ("h.com", "1")
+
+
+@pytest.mark.parametrize("value", ["<tel:+1-555;ext=2>;tag=1", "tel:+1555;tag=1"])
+def test_a_tel_name_address_is_written_back_as_tel(value: str) -> None:
+    wire = NameAddress.parse(value, tel_domain="invalid").to_wire()
+    assert wire == (value if value.startswith("<") else "<tel:+1555>;tag=1")
+
+
 def test_uri_port_with_too_many_digits_is_a_parse_error() -> None:
     with pytest.raises(ParseError):
         URI.parse(

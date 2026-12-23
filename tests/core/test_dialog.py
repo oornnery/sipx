@@ -84,6 +84,13 @@ def test_uas_dialog() -> None:
     assert request.from_address.tag == "b"
 
 
+def test_in_dialog_requests_keep_the_peers_tel_uri() -> None:
+    invite = make_invite()
+    invite.headers["From"] = "<tel:+1-555>;tag=a"
+    dialog = Dialog.from_uas(invite, make_response(invite, 200))
+    assert dialog.create_request("BYE").headers["To"] == "<tel:+1-555>;tag=a"
+
+
 def test_early_dialog_confirmed_by_2xx_with_new_routes() -> None:
     invite = make_invite()
     dialog = Dialog.from_uac(invite, make_response(invite, 180, "<sip:old;lr>"))

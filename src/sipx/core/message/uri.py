@@ -702,6 +702,7 @@ class NameAddress:
     display_name: str | None
     parameters: Parameters
     wildcard: bool
+    _tel: str | None
 
     def __init__(
         self,
@@ -730,6 +731,7 @@ class NameAddress:
         object.__setattr__(self, "display_name", display_name)
         object.__setattr__(self, "parameters", parameters)
         object.__setattr__(self, "wildcard", wildcard)
+        object.__setattr__(self, "_tel", None)
         _check_size("name-address", self.to_wire(), limits)
 
     @classmethod
@@ -747,7 +749,8 @@ class NameAddress:
         a URI with parameters must be bracketed (RFC 3261 §20).
 
         With ``tel_domain``, a ``tel:`` URI is read as its ``user=phone`` SIP
-        URI at that domain (:func:`tel_to_sip`); without it, it is an error.
+        URI at that domain (:func:`tel_to_sip`), and ``to_wire()`` still
+        writes the ``tel:`` URI; without it, it is an error.
 
         Raises:
             ParseError: the text is not a valid name-address.
@@ -755,7 +758,8 @@ class NameAddress:
         """
         # A quoted display name may be UTF-8 (RFC 3261 §25.1, TEXT-UTF8);
         # URI.parse still requires the URI itself to be ASCII.
-        if _URI_CONTROL.search(value):
+        # A tab is linear white space around "<" and ";" (§25.1).
+        if _URI_CONTROL.search(value.replace("\t", " ")):
             raise ParseError("name-address contains a control character")
         _check_size("name-address", value, limits)
         if value == "*":
@@ -771,8 +775,8 @@ class NameAddress:
                 uri=_address_uri(uri.strip(" \t"), limits, tel_domain),
                 parameters=parameters,
                 limits=limits,
-            )
-        remainder = value[right + 1 :]
+            )._keeping_tel(uri.strip(" \t"))
+        remainder = value[right + 1 :].lstrip(" \t")
         if remainder and not remainder.startswith(";"):
             raise ParseError("name-address has data after its URI")
         parameters = _parse_header_parameters(remainder[1:])
@@ -782,7 +786,13 @@ class NameAddress:
             display_name=_parse_display_name(value[:left].strip()),
             parameters=parameters,
             limits=limits,
-        )
+        )._keeping_tel(value[left + 1 : right])
+
+    def _keeping_tel(self, text: str) -> NameAddress:
+        """Write a ``tel:`` URI back as it came, not as :attr:`uri` reads it."""
+        if text[:4].lower() == "tel:":
+            object.__setattr__(self, "_tel", text)
+        return self
 
     @classmethod
     def parse_all(
@@ -833,10 +843,10 @@ class NameAddress:
 
     def to_wire(self) -> str:
         """Serialize for a SIP header. Always uses angle brackets."""
-        return self._render(self._uri.to_wire() if self._uri else "")
+        return self._render(self._tel or (self._uri.to_wire() if self._uri else ""))
 
     def __str__(self) -> str:
-        return self._render(str(self._uri) if self._uri else "")
+        return self._render(self._tel or (str(self._uri) if self._uri else ""))
 
     def _render(self, uri_text: str) -> str:
         if self.wildcard:

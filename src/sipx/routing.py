@@ -14,6 +14,7 @@ RFCs observed:
 from __future__ import annotations
 
 import contextlib
+import socket
 from typing import TYPE_CHECKING
 
 from sipx.core.errors import TransportError
@@ -21,6 +22,7 @@ from sipx.core.message import Request, new_branch
 from sipx.core.message.headers import Headers, Via
 from sipx.core.message.uri import URI, NameAddress
 from sipx.transport import DEFAULT_PORT, Address, TCPTransport, resolve, route_source
+from sipx.transport.base import resolve_all
 
 if TYPE_CHECKING:
     from sipx.agent import AsyncUserAgent
@@ -75,13 +77,31 @@ class Routing:
         if (target.get_parameter("transport") or ours).lower() != ours:
             raise TransportError(f"the destination needs a transport other than {ours}")
         host = target.get_parameter("maddr") or target.host
-        return await resolve(host, target.port or DEFAULT_PORT)
+        port = target.port or DEFAULT_PORT
+        if isinstance(self._transport, TCPTransport):
+            *others, last = await resolve_all(host, port)
+            for address in others:
+                with contextlib.suppress(TransportError):
+                    await self._transport.connect(address)
+                    return address
+            return last  # sending to it connects, and reports a failure
+        if self._transport is None:
+            return await resolve(host, port)
+        bound = self._transport.local_address[0]
+        family = socket.AF_INET6 if ":" in bound else socket.AF_INET
+        return await resolve(host, port, family)
 
     def _public_address(self: AsyncUserAgent, remote: Address | None = None) -> Address:
         settings = self.settings
         if settings.public_address is not None:
             return settings.public_address
         if self._learned is not None:
+            if isinstance(self._transport, TCPTransport):
+                # The learned port is that of one outgoing connection; new
+                # ones are accepted on the listening port. Not listening, it
+                # still names the connection the peer already has.
+                with contextlib.suppress(TransportError):
+                    return self._learned[0], self._transport.local_address[1]
             return self._learned
         local: Address = ("0.0.0.0", 0)
         if self._transport is not None:
@@ -96,7 +116,7 @@ class Routing:
         """Our Contact, for the REGISTER binding and for dialogs."""
         if self.settings.contact_uri:
             return NameAddress.parse(self.settings.contact_uri).to_wire()
-        user = NameAddress.parse(aor).uri
+        user = NameAddress.parse(aor, tel_domain="invalid").uri  # only its user
         host, port = self._public_address()
         parameters: list[tuple[str, str | None]] = (
             []

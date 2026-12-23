@@ -5,6 +5,7 @@ Streams are split into messages by
 from __future__ import annotations
 
 import asyncio
+import weakref
 from typing import Self
 
 from sipx.core.errors import ConnectTimeout, ParseError, TransportError
@@ -18,6 +19,9 @@ from sipx.transport.base import (
     Transport,
     TransportName,
 )
+
+# Seconds a closing connection has to flush what was already written.
+_FLUSH_SECONDS = 1.0
 
 
 class TCPTransport(Transport):
@@ -53,6 +57,10 @@ class TCPTransport(Transport):
         self._connecting: dict[Address, asyncio.Task[asyncio.StreamWriter]] = {}
         self._readers: set[asyncio.Task[None]] = set()
         self._server: asyncio.Server | None = None
+        # Writers whose unsent data was thrown away.
+        self._aborted: weakref.WeakSet[asyncio.StreamWriter] = weakref.WeakSet()
+        # Writers we ping: what comes back on them are pongs.
+        self._pinging: weakref.WeakSet[asyncio.StreamWriter] = weakref.WeakSet()
 
     async def open(self) -> Self:
         """Listen on :attr:`local` when one was given; ``async with`` calls it.
@@ -135,10 +143,13 @@ class TCPTransport(Transport):
             TransportError: the connection failed or broke.
         """
         await self.connect(remote)
-        writer = self._writers[remote]
+        writer = self._writers.get(remote)
+        if writer is None:  # the reader saw the peer close before we resumed
+            raise TransportError("connection closed by the peer")
+        if data == PING:
+            self._pinging.add(writer)
         try:
-            writer.write(data)
-            await writer.drain()
+            await self._write(writer, data)
         except OSError as exc:
             self._drop(remote, writer)
             raise TransportError("send failed") from exc
@@ -160,7 +171,7 @@ class TCPTransport(Transport):
     ) -> None:
         old = self._writers.get(remote)
         if old is not None and old is not writer:
-            old.close()
+            self._shut(old)
         self._writers[remote] = writer
         task = asyncio.create_task(self._read(reader, writer, remote))
         self._readers.add(task)
@@ -185,33 +196,67 @@ class TCPTransport(Transport):
                 if not chunk:
                     break
                 frames = framer.feed(chunk)
+                pings = 0
                 for frame in frames:
                     if frame == PING:
-                        writer.write(PONG)
+                        pings += 1
                     else:
                         await self._queue.put(Packet(frame, remote, self.name))
+                # Two pongs in a row read as one ping: never answer those.
+                if pings and writer not in self._pinging:
+                    # One write: one per ping makes the unsent buffer quadratic.
+                    await self._write(writer, PONG * pings)
                 if frames:
                     deadline = loop.time() + seconds if framer.pending else None
                 elif framer.pending and deadline is None:
                     deadline = loop.time() + seconds
+                elif not framer.pending and writer in self._pinging:
+                    deadline = None  # a pong answers as well as a message
         except ParseError, OSError, TimeoutError:
             pass  # bad framing, a broken socket or a stalled peer: drop it
         finally:
             self._drop(remote, writer)
 
+    async def _write(self, writer: asyncio.StreamWriter, data: bytes) -> None:
+        writer.write(data)
+        try:
+            async with asyncio.timeout(self.limits.max_stream_message_seconds):
+                await writer.drain()
+        except TimeoutError:
+            self._abort(writer)  # the peer does not read: nothing will flush
+            raise
+        if writer in self._aborted:  # drain() returns normally on abort()
+            raise ConnectionAbortedError
+
+    def _abort(self, writer: asyncio.StreamWriter) -> None:
+        # Nothing unsent: the connection closes, or has closed, by itself.
+        if writer.transport.get_write_buffer_size():
+            self._aborted.add(writer)
+            writer.transport.abort()
+
     def _drop(self, remote: Address, writer: asyncio.StreamWriter) -> None:
         if self._writers.get(remote) is writer:
             del self._writers[remote]
+        self._shut(writer)
+
+    def _shut(self, writer: asyncio.StreamWriter) -> None:
+        """Flush and close ``writer``; abort it if the flush does not finish."""
         writer.close()
+        asyncio.get_running_loop().call_later(_FLUSH_SECONDS, self._abort, writer)
 
     async def _close(self) -> None:
         if self._server is not None:
             self._server.close()
         for task in [*self._connecting.values(), *self._readers]:
             task.cancel()
-        for writer in self._writers.values():
-            writer.close()
+        writers = [*self._writers.values()]
         self._writers.clear()
-        await asyncio.gather(*self._readers, return_exceptions=True)
+        for writer in writers:
+            self._shut(writer)
+        await asyncio.gather(
+            *self._readers,
+            *(writer.wait_closed() for writer in writers),
+            return_exceptions=True,
+        )
         if self._server is not None:
             await self._server.wait_closed()
