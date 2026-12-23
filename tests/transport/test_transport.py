@@ -263,7 +263,7 @@ async def test_server_closes_connections_that_do_not_finish_a_message() -> None:
 
 
 async def stalled_client(server: TCPTransport):
-    """A connection to ``server`` that never reads, and its address there."""
+    """A full connection to ``server`` that never reads, and its address there."""
     sock = socket.socket()
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
     sock.setblocking(False)
@@ -271,7 +271,11 @@ async def stalled_client(server: TCPTransport):
     _, writer = await asyncio.open_connection(sock=sock, limit=1024)
     writer.transport.pause_reading()
     await asyncio.sleep(0.05)  # let the server accept it
-    return writer, writer.get_extra_info("sockname")[:2]
+    remote = writer.get_extra_info("sockname")[:2]
+    # Windows takes one send of any size while its buffer is empty: fill it.
+    server._writers[remote].write(bytes(32_000_000))
+    await asyncio.sleep(0.05)
+    return writer, remote
 
 
 async def test_pings_of_a_chunk_get_one_write(monkeypatch) -> None:
