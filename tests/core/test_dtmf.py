@@ -31,6 +31,32 @@ def test_dtmf_receiver_reports_each_press_once() -> None:
     assert [d for d in digits if d] == ["1", "1", "5"]
 
 
+def heard(*packets: tuple[str, int, int]) -> list[str]:
+    """Digits reported for ``(digit, timestamp, ssrc)`` packets, in order."""
+    receiver = DtmfReceiver()
+    out = []
+    for digit, timestamp, ssrc in packets:
+        payload = TelephoneEvent.for_digit(digit).to_bytes()
+        out.append(receiver.feed(RtpPacket(101, 0, timestamp, ssrc, payload)))
+    return [d for d in out if d]
+
+
+@pytest.mark.parametrize("first", [160, 2**32 - 400])  # the second one wraps
+def test_a_late_packet_of_the_previous_event_repeats_nothing(first) -> None:
+    one, two = ("1", first, 9), ("2", (first + 800) % 2**32, 9)
+
+    assert heard(one, two, one, two) == ["1", "2"]
+
+
+@pytest.mark.parametrize(
+    "second",
+    [("2", 800, 7), ("2", 10_000_000 - 2**20, 9), ("2", 2**31 + 10_000_000, 9)],
+    ids=["new-ssrc", "restart-behind", "restart-half-way-round"],
+)
+def test_a_restarted_sender_is_still_heard(second) -> None:
+    assert heard(("1", 10_000_000, 9), second) == ["1", "2"]
+
+
 def test_dtmf_relay_round_trip() -> None:
     body = dtmf_relay("#", duration=250)
     assert body == b"Signal=#\r\nDuration=250\r\n"

@@ -132,6 +132,59 @@ def test_jitter_buffer_restarts_on_a_new_ssrc() -> None:
     assert frame.packet.ssrc == 0x9999
 
 
+def play(buffer: JitterBuffer, arrivals: list[int]) -> list[int | None]:
+    """Push and pop one packet at a time; the sequence numbers played."""
+    out = []
+    for sequence in arrivals:
+        buffer.push(packet(sequence))
+        frame = buffer.pop()
+        if frame is not None and frame.packet is not None:
+            out.append(frame.packet.sequence_number)
+    return out
+
+
+def test_jitter_buffer_drops_a_late_packet_after_an_underrun() -> None:
+    buffer = JitterBuffer(depth=1)
+
+    assert play(buffer, [1, 2, 4, 3, 5]) == [1, 2, 4, 5]
+    assert buffer.dropped == 1
+
+
+@pytest.mark.parametrize("restart", [40, 5000])
+def test_jitter_buffer_recovers_from_a_restart_behind_an_underrun(restart) -> None:
+    buffer = JitterBuffer(depth=1)
+    play(buffer, [60, 61])
+
+    later = list(range(restart, restart + 30))
+
+    assert play(buffer, later)[-5:] == later[-5:]
+
+
+def test_jitter_buffer_keeps_the_packets_after_a_gap_and_an_underrun() -> None:
+    buffer = JitterBuffer(depth=3)
+    for sequence in range(3):
+        buffer.push(packet(sequence))
+    for _ in range(3):
+        buffer.pop()
+    for sequence in (50, 51, 54):  # DTMF events took the numbers in between
+        assert buffer.push(packet(sequence))
+
+    assert len(buffer) == 3
+
+
+def test_receive_stats_start_over_on_a_new_ssrc() -> None:
+    stats = ReceiveStats()
+    for i in range(100):
+        stats.update(packet(1000 + i, i * 160), i * 0.02)
+    stats.interval_fraction_lost()
+    for i in range(100):
+        stats.update(RtpPacket(0, 20000 + i, i * 160, 2, b"x"), 2 + i * 0.02)
+
+    assert (stats.ssrc, stats.received, stats.expected, stats.lost) == (2, 100, 100, 0)
+    assert stats.interval_fraction_lost() == 0
+    assert stats.jitter == pytest.approx(0, abs=1e-9)
+
+
 def test_jitter_survives_a_timestamp_wrap() -> None:
     stats = ReceiveStats()
     start = 0xFFFF_FFFF - 160 * 10

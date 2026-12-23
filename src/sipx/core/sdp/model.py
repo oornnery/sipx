@@ -133,11 +133,12 @@ class MediaDescription:
 
     @property
     def direction(self) -> Direction:
-        """The stream direction; ``sendrecv`` when no direction attribute is set."""
-        for name, value in self.attributes:
-            if value is None and name in DIRECTIONS:
-                return cast(Direction, name)
-        return "sendrecv"
+        """This section's direction; ``sendrecv`` when it has no direction attribute.
+
+        In a session, :meth:`SessionDescription.direction_for` also applies the
+        session-level one.
+        """
+        return _direction(self.attributes) or "sendrecv"
 
     def set_direction(self, direction: Direction) -> None:
         """Replace any direction attribute with ``direction``."""
@@ -254,6 +255,10 @@ class SessionDescription:
         """The connection that applies to ``media``: its own, else the session's."""
         return media.connection or self.connection
 
+    def direction_for(self, media: MediaDescription) -> Direction:
+        """The direction of ``media``: its own, else the session's (RFC 8866 §6.7)."""
+        return _direction(media.attributes) or _direction(self.attributes) or "sendrecv"
+
     def to_bytes(self) -> bytes:
         """Serialize with CRLF line endings."""
         lines = ["v=0", f"o={self.origin}", f"s={self.session_name}"]
@@ -284,6 +289,13 @@ class SessionDescription:
 
     def __str__(self) -> str:
         return self.to_bytes().decode()
+
+
+def _direction(attributes: Iterable[Attribute]) -> Direction | None:
+    for name, value in attributes:
+        if value is None and name in DIRECTIONS:
+            return cast(Direction, name)
+    return None
 
 
 def _attribute_lines(attributes: Iterable[Attribute]) -> list[str]:

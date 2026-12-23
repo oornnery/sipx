@@ -45,6 +45,10 @@ DTMF_RELAY = "application/dtmf-relay"
 DTMF = "application/dtmf"
 """Content-Type of the INFO body that is only the digit."""
 
+# Timestamp units: a minute at 8 kHz. Further behind than the network can
+# delay a packet, so it is a sender that restarted its clock.
+_LATE = 1 << 19
+
 
 @dataclass(frozen=True, slots=True)
 class TelephoneEvent:
@@ -105,8 +109,9 @@ class DtmfReceiver:
     """Report each key press once from telephone-event RTP packets.
 
     All packets of one event share an RTP timestamp (RFC 4733 §2.5.1.2), so
-    a digit is reported the first time a new timestamp is seen; updates and
-    the repeated end packets are ignored.
+    a digit is reported the first time a later timestamp is seen; updates,
+    the repeated end packets and late packets of an earlier event are
+    ignored. A new SSRC, or a timestamp far behind, starts over.
     """
 
     __slots__ = ("_last",)
@@ -120,10 +125,14 @@ class DtmfReceiver:
             event = TelephoneEvent.parse(packet.payload)
         except ParseError:
             return None
-        key = (packet.ssrc, packet.timestamp)
-        if key == self._last or event.digit is None:
+        if event.digit is None:
             return None
-        self._last = key
+        if self._last is not None:
+            ssrc, timestamp = self._last
+            behind = (timestamp - packet.timestamp) & 0xFFFFFFFF
+            if packet.ssrc == ssrc and behind < _LATE:
+                return None
+        self._last = (packet.ssrc, packet.timestamp)
         return event.digit
 
 
