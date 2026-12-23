@@ -643,7 +643,8 @@ class RtpSession:
         # Packets still on their way from the old address must not win it back.
         if self.latch and source != self._previous:
             self.remote, self.latch, self._previous = source, False, None
-        elif source not in (self.remote, self._previous):
+        # A host with two addresses may go on from the one its SDP announced.
+        elif source not in (self.remote, self._previous, self._sdp_remote):
             return  # shortcut: strict source match, relax if peers send from other ports
         if self.on_packet is not None:
             self.on_packet(packet)

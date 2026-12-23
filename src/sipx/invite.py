@@ -22,7 +22,6 @@ import asyncio
 import contextlib
 import random
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sipx.call import Call, IncomingCall, MediaSession
@@ -57,6 +56,7 @@ from sipx.helpers import (
     _Exchange,
     _is_sdp,
     _seconds,
+    _SessionTimer,
     opening,
 )
 
@@ -65,13 +65,7 @@ if TYPE_CHECKING:
     from sipx.settings import OfferHandler
 
 
-@dataclass(slots=True)
-class _SessionTimer:
-    """The running RFC 4028 timer of one dialog."""
-
-    task: asyncio.Task[object]
-    delta: int
-    refresh: bool  # this side is the refresher
+_CANCEL_GRACE = 1.0  # seconds a closing agent waits for its CANCELs
 
 
 class Calls:
@@ -512,6 +506,21 @@ class Calls:
             headers.add("Route", route)
         cancel = Request("CANCEL", invite.uri, headers)
         return await self._transact(cancel, None, remote=exchange.remote)
+
+    def _abandon_later(
+        self: AsyncUserAgent,
+        exchange: _Exchange[ClientTransactionMachine],
+        *,
+        ringing: bool,
+    ) -> None:
+        task = self.spawn(self._abandon(exchange, ringing=ringing))
+        self._abandoned.add(task)
+        task.add_done_callback(self._abandoned.discard)
+
+    async def _cancels_sent(self: AsyncUserAgent) -> None:
+        """Give the calls just abandoned a moment to be cancelled at the callee."""
+        if self._abandoned:
+            await asyncio.wait(self._abandoned, timeout=_CANCEL_GRACE)
 
     async def _abandon(
         self: AsyncUserAgent,

@@ -78,8 +78,8 @@ from sipx.core.transaction import (
     TimedOut,
     client_key,
 )
-from sipx.helpers import _encode, _Exchange, _host, opening
-from sipx.invite import Calls, _SessionTimer
+from sipx.helpers import _encode, _Exchange, _host, _q, _SessionTimer, opening
+from sipx.invite import Calls
 from sipx.managed import EventPublishing, Registration, Subscription, Transfer
 from sipx.offers import Offers
 from sipx.routing import Routing
@@ -143,6 +143,7 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
         self._transport: Transport | None = None
         self._receiver: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[object]] = set()
+        self._abandoned: set[asyncio.Task[object]] = set()  # INVITEs being cancelled
         self._client_exchanges: dict[
             tuple[str, str], _Exchange[ClientTransactionMachine]
         ] = {}
@@ -232,7 +233,13 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
         self._receiver = asyncio.create_task(self._receive_loop())
 
     async def aclose(self) -> None:
-        """Stop all transactions and close the transport. Idempotent."""
+        """Stop all transactions, after any CANCEL due, and close. Idempotent."""
+        try:
+            await self._cancels_sent()
+        finally:
+            await self._close()
+
+    async def _close(self) -> None:
         transport, self._transport = self._transport, None
         if transport is None:
             return
@@ -665,7 +672,7 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
             # Nobody waits for the INVITE any more: stop the phone ringing (§9.1).
             over = exchange.finished or tx.terminated or self.is_closed
             if invite and not over:
-                self.spawn(self._abandon(exchange, ringing=bool(provisionals)))
+                self._abandon_later(exchange, ringing=bool(provisionals))
             raise
         finally:
             if invite:
@@ -789,12 +796,3 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return task
-
-
-def _q(contact: NameAddress) -> float:
-    """A Contact's ``q`` preference (RFC 3261 §20.10); 1.0 when absent or bad."""
-    try:
-        q = float(contact.get_parameter("q") or 1.0)
-    except ValueError:
-        return 0.0
-    return q if 0.0 <= q <= 1.0 else 0.0

@@ -13,6 +13,7 @@ from sipx.core.dialog import Dialog, DialogId
 from sipx.core.errors import ParseError, TransportError
 from sipx.core.message import Request, Response
 from sipx.core.message.headers import Headers, Via, parse_decimal
+from sipx.core.message.uri import NameAddress
 from sipx.core.transaction import ClientTransactionMachine, ServerTransactionMachine
 from sipx.transport import DEFAULT_PORT, Address, is_ip
 
@@ -34,6 +35,24 @@ def _allows(message: Request | Response, method: str) -> bool:
         for value in message.headers.get_all("Allow")
         for item in value.split(",")
     }
+
+
+@dataclass(slots=True)
+class _SessionTimer:
+    """The running RFC 4028 timer of one dialog."""
+
+    task: asyncio.Task[object]
+    delta: int
+    refresh: bool  # this side is the refresher
+
+
+def _q(contact: NameAddress) -> float:
+    """A Contact's ``q`` preference (RFC 3261 §20.10); 1.0 when absent or bad."""
+    try:
+        q = float(contact.get_parameter("q") or 1.0)
+    except ValueError:
+        return 0.0
+    return q if 0.0 <= q <= 1.0 else 0.0
 
 
 def _encode(body: bytes | str) -> bytes:
