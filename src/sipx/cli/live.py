@@ -119,12 +119,12 @@ def screen(job: Job, work: Callable[[], Awaitable[int]]) -> Any:
             lines.insert(-2, [(f"  {clean(state.result)}", "red")])
         ladder = job.ladder if job.show_ladder else None
         for line in lines[:-2] if ladder else lines:
-            yield _text(Text, line)
+            yield styled(line)
         if ladder:
             room = state.height - len(lines) - 1
             yield Text(" ")
             yield _ladder(ladder, state.width, room)
-            yield _text(Text, lines[-1])
+            yield styled(lines[-1])
 
     return App(
         State(),
@@ -137,9 +137,12 @@ def screen(job: Job, work: Callable[[], Awaitable[int]]) -> Any:
     )
 
 
-def _text(text: Any, line: Line) -> Any:
+def styled(line: Line) -> Any:
+    """``line`` as a tuitela ``Text``."""
+    from tuitela import Text
+
     parts = [p if isinstance(p, str) else (p[0], _STYLES[p[1]]) for p in line]
-    return text(*parts or [" "], wrap=False)
+    return Text(*parts or [" "], wrap=False)
 
 
 def _ladder(ladder: Ladder, width: int, height: int) -> Any:
@@ -149,7 +152,7 @@ def _ladder(ladder: Ladder, width: int, height: int) -> Any:
     room = max(height, 6)
 
     def drawn(wide: int, high: int) -> Any:
-        return Col(*(_text(Text, line) for line in ladder.lines(wide, high)))
+        return Col(*(styled(line) for line in ladder.lines(wide, high)))
 
     if ladder.selected is None:
         return drawn(width, room)

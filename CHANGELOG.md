@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 5.0.8 - 2026-12-23
+
+### Added
+
+- `sipx bench`: a full-screen editor that runs scenarios and requests, shows the
+  SIP ladder, and keeps the runs to compare a failure with the last time it passed.
+- `sipx run --json` and `sipx send --json`: each message and each result as a line
+  of JSON.
+- `sipx send --auth` answers a 401 or 407 with the password in `SIPX_PASSWORD`.
+- `{{local_ip}}` in the files of `sipx send`.
+
+### Changed
+
+- `sipx send` takes `aor`, `user`, `transport` and `tls_ca` from the environment
+  file when the option is not given, as `sipx run` does.
+
 ## 5.0.7 - 2026-12-23
 
 ### Added

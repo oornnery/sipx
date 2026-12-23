@@ -228,7 +228,7 @@ async def test_the_live_screen_shows_the_running_scenario(capsys) -> None:
     write("one.py", "@scenario\nasync def one(ua, env):\n    print('hello')\n")
     write("two.py", "@scenario\nasync def two(ua, env):\n    await asyncio.sleep(9)\n")
     job = RunJob(
-        argparse.Namespace(path=".", timeout=30.0),
+        argparse.Namespace(path=".", timeout=30.0, json=False),
         {},
         lambda hooks: AsyncUserAgent(local_address=("127.0.0.1", 0), event_hooks=hooks),
     )

@@ -16,6 +16,7 @@ import time
 import traceback
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from types import TracebackType
 from typing import Any
@@ -23,7 +24,8 @@ from typing import Any
 from sipx import AsyncUserAgent, EventHooks, Request, Response, redact
 from sipx.bench import Env, Scenario, is_scenario
 from sipx.cli.job import Job
-from sipx.cli.text import Line, clean
+from sipx.cli.records import Records, traced
+from sipx.cli.text import Line, ansi, clean
 
 _RUNS = Path("runs")
 _SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -97,6 +99,8 @@ class _Trace:
     """Every message of one scenario, credentials masked."""
 
     started: float
+    tell: Callable[[float, bool, str], None] | None = None
+    """Gets each message as it goes by."""
     messages: list[str] = field(default_factory=list)
 
     def hooks(self) -> EventHooks:
@@ -109,15 +113,17 @@ class _Trace:
         }
 
     def _sent(self, message: Request | Response) -> None:
-        self._add("sent", message)
+        self._add(True, message)
 
     def _received(self, message: Request | Response) -> None:
-        self._add("received", message)
+        self._add(False, message)
 
-    def _add(self, way: str, message: Request | Response) -> None:
+    def _add(self, sent: bool, message: Request | Response) -> None:
         at = asyncio.get_running_loop().time() - self.started
         text = "\n".join(redact(message).splitlines()).rstrip()
-        self.messages.append(f"--- {at:.3f} {way}\n{text}\n")
+        self.messages.append(traced(at, sent, text))
+        if self.tell is not None:
+            self.tell(at, sent, text)
 
     def save(self, folder: Path, name: str) -> Path:
         folder.mkdir(parents=True, exist_ok=True)
@@ -183,26 +189,40 @@ class RunJob(Job):
         self.args = args
         self.env = Env(env)
         self.open_agent = open_agent
-        self.scenarios = load(args.path)
+        # what a file prints as it loads is not one of the lines of JSON
+        out = sys.stderr if args.json else sys.stdout
+        with contextlib.redirect_stdout(out):
+            self.scenarios = load(args.path)
         self.results: list[_Result] = []
         self._folder = _RUNS / time.strftime("%Y-%m-%d-%H%M%S")
+        self._out = Records() if args.json else None
 
     async def work(self) -> int:
         for name, (file, function) in self.scenarios.items():
             result = _Result(name, asyncio.get_running_loop().time())
             self.results.append(result)
             with contextlib.ExitStack() as stack:
-                if self.live:
+                if self.live or self._out:
                     stack.enter_context(contextlib.redirect_stdout(result.printed))
                     stack.enter_context(contextlib.redirect_stderr(result.printed))
                 await self._one(result, file, function)
-            self.say(*self._shown(result))
-        self.say([], self._count())
+            if self._out is None:
+                self.say(*self._shown(result))
+            else:
+                self._out.result(
+                    result.name,
+                    result.seconds or 0.0,
+                    failure=[ansi(line, color=False) for line in result.failure or []],
+                    printed=result.printed.getvalue().splitlines(),
+                )
+        if self._out is None:
+            self.say([], self._count())
         return 1 if any(result.failure for result in self.results) else 0
 
     async def _one(self, result: _Result, file: Path, function: Scenario) -> None:
         loop = asyncio.get_running_loop()
-        trace = _Trace(result.started)
+        tell = partial(self._out.message, result.name) if self._out else None
+        trace = _Trace(result.started, tell)
         lost = _Lost(file)
         error: BaseException | None = None
         try:
@@ -230,7 +250,7 @@ class RunJob(Job):
         if not failure:
             return
         result.failure = failure
-        if trace.messages:
+        if trace.messages and self._out is None:
             path = trace.save(self._folder, result.name)
             result.failure.append([(f"trace: {path}", "muted")])
 

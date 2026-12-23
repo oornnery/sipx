@@ -194,14 +194,17 @@ sipx message uri text
 sipx call uri [--dtmf DIGITS] [--duration 10] [--play WAV] [--ladder | --json]
 sipx answer [--port PORT] [--ring 1] [--play WAV]
 sipx watch 1001 1002 ...
-sipx send file.sip [--to uri] [--env NAME] [--var name=value]
-sipx run scenarios/ [--env NAME] [--var name=value] [--timeout 30]
+sipx send file.sip [--to uri] [--env NAME] [--var name=value] [--auth] [--json]
+sipx run scenarios/ [--env NAME] [--var name=value] [--timeout 30] [--json]
+sipx bench [folder] [--env NAME]
 ```
 
-All but `send` take `--aor`, `--user`, `--proxy`, `--transport udp|tcp|tls` and
-`--trace`; `send` takes `--transport` too. [TLS](#tls) adds `--tls-ca`, and
-`--tls-cert` and `--tls-key` for all but `send`. The password comes from `SIPX_PASSWORD`; `register`, `--user` and
-`answer --aor` ask for it when that is unset.
+All but `bench` take `--aor`, `--user` and `--transport udp|tcp|tls`, and all but
+`send` and `bench` take `--proxy` and `--trace`. [TLS](#tls) adds `--tls-ca`, and
+`--tls-cert` and `--tls-key`, to the commands that send SIP, except that `send` has only
+`--tls-ca`. The password comes from `SIPX_PASSWORD`; `register`, `--user` and
+`answer --aor` ask for it when that is unset. `send` uses it only with `--auth`, and
+`send` and `run` do not ask with `--json`.
 
 `pip install "sipx[tui]"` adds a live screen to `call`, `answer`, `watch` and `run`,
 drawn below the prompt: call state, audio levels, digits, and keys to dial,
@@ -217,11 +220,13 @@ without the extra, the output is plain text.
 - `watch` shows who is in a call (BLF, the `dialog` event). A bare name is at
   the domain of `--aor`.
 - `send` sends a file exactly as written, right or wrong, and prints the
-  answers. It does not answer a challenge or acknowledge an INVITE.
+  answers. It sends nothing else: no ACK, no CANCEL. `--auth` answers one 401 or 407 as
+  `--user`, or the user of `--aor`.
 
-A file for `send` can use `{{local}}`, `{{transport}}`, `{{branch}}`, `{{tag}}`,
-`{{call_id}}` and `{{length}}`, filled in for each run, and any name given by
-`--var` or by the TOML file of `--env` (`--env lab` reads `envs/lab.toml`):
+A file for `send` can use `{{local}}`, `{{local_ip}}`, `{{transport}}`,
+`{{branch}}`, `{{tag}}`, `{{call_id}}` and `{{length}}`, filled in for each run, and
+any name given by `--var` or by the TOML file of `--env` (`--env lab` reads
+`envs/lab.toml`):
 
 ```text
 OPTIONS sip:{{user}}@127.0.0.1 SIP/2.0
@@ -287,8 +292,46 @@ $ sipx run scenarios/ --env lab
   and so does one in a file they import.
 - A failure leaves its messages in `runs/`, credentials masked.
 - The exit code is 0 when all pass and 1 when any fails.
+- `--json` prints one line of JSON for each message and each result, and leaves
+  nothing in `runs/`.
 
 [`examples/scenarios/`](examples/scenarios/) runs without a server.
+
+### Workbench
+
+`sipx bench`, with `pip install "sipx[tui]"`, opens a folder in a full-screen
+editor to write and run SIP tests:
+
+```text
+scenarios/   .py files with @scenario, as for sipx run
+requests/    .sip files, as for sipx send
+templates/   your own starts for new files
+envs/        lab.toml, live.toml: the variables of each server
+runs/        what each run sent and received
+```
+
+| Key                 | Does                                                             |
+| ------------------- | ---------------------------------------------------------------- |
+| `f5`                | saves and runs the open file; stops it when it is running        |
+| `ctrl+n`            | new file from a template: calls, REGISTER, CANCEL, transfer      |
+| `ctrl+s`            | saves                                                            |
+| `ctrl+e`            | changes the environment                                          |
+| `f6`                | in a request, answers a 401 or 407 or leaves it unanswered       |
+| `ctrl+t`            | makes a scenario from the open request                           |
+| `f2`                | goes to the earlier runs and back                                |
+| `r`, `d`, `x`, `/`  | in the runs: run again, compare, export the messages, find       |
+| `f3`, then `enter`  | goes to the ladder and opens the whole message                   |
+| `ctrl+q`            | quits                                                            |
+
+- With one file in `envs/`, that is the environment; with more, `--env` or
+  `ctrl+e` picks it.
+- A failed run shows what changed since the last time the same scenario passed.
+- Stopping a scenario, or quitting, first gives it 5 seconds to end its call.
+- The password comes from `SIPX_PASSWORD`, is never written, and is used in a
+  request only after `f6`, until the environment changes.
+- `runs/` masks the credentials of the messages and keeps the rest, such as
+  addresses, numbers and variables in other headers. It has a `.gitignore` of its
+  own, so Git leaves it out.
 
 More in [`examples/`](examples/): each script says how to run it.
 

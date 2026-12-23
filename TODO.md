@@ -5,10 +5,12 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Pending
 
-- [ ] `sipx bench`: requests, scripts and templates in a full-screen editor
+Nothing.
 
 ## Done
 
+- [x] `sipx bench`: requests, scenarios and templates in a full-screen editor
+  (5.0.8)
 - [x] `sipx run`: SIP tests in Python, from the terminal or CI (5.0.6)
 - [x] read the messages in the ladder of `sipx call` (5.0.5)
 - [x] a skill that teaches the library, `skills/sipx` (5.0.4)

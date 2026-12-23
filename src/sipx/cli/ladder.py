@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import textwrap
 from dataclasses import dataclass
 
 from sipx import EventHooks, Request, Response, redact
 from sipx.cli.text import Line, clean
+from sipx.core.message.headers import canonical_name
 
+_STATUS = re.compile(r"SIP/2\.0 (\d{3}) ?(.*)")
 _MARGIN = 10  # the time column
 _MAX_WIDTH = 64
 WIDTH = _MARGIN + 3 + _MAX_WIDTH
@@ -86,9 +89,7 @@ class Ladder:
         now = asyncio.get_running_loop().time()
         if self._start is None:
             self._start = now
-        text, color = _label(message)
-        whole = "\n".join(clean(line) for line in redact(message).splitlines())
-        self.rows.append(Row(now - self._start, sent, text, color, whole))
+        self.rows.append(row(now - self._start, sent, redact(message)))
 
     def lines(self, width: int = 80, height: int | None = None) -> list[Line]:
         """The ladder as text, at most ``width`` wide.
@@ -98,7 +99,8 @@ class Ladder:
         """
         inner = min(width - _MARGIN - 3, _MAX_WIDTH)
         rows = [
-            _arrow(row, inner, at == self.selected) for at, row in enumerate(self.rows)
+            arrow(row, inner, picked=at == self.selected)
+            for at, row in enumerate(self.rows)
         ]
         at = len(rows) if self.selected is None else self.selected
         if self.media:
@@ -113,7 +115,15 @@ class Ladder:
         return [[" " * _MARGIN, f"sipx{peer:>{inner - 2}}"], *rows]
 
 
-def _arrow(row: Row, inner: int, picked: bool) -> Line:
+def row(seconds: float, sent: bool, message: str) -> Row:
+    """The row of a message, given as text with its credentials masked."""
+    text, color = _label(message)
+    whole = "\n".join(clean(line) for line in message.splitlines())
+    return Row(seconds, sent, text, color, whole)
+
+
+def arrow(row: Row, inner: int, *, picked: bool = False) -> Line:
+    """``row`` drawn between two lines, ``inner`` columns apart."""
     text = f" {row.text[: inner - 6]} ".center(inner - 2, "─")
     drawn = f"─{text}▶" if row.sent else f"◀{text}─"
     line = _between(f"{row.seconds:.3f}", drawn, row.color)
@@ -128,17 +138,25 @@ def _between(time: str, drawn: str, color: str) -> Line:
     return [(f"{time:>{_MARGIN - 1}} │", "muted"), (drawn, color), ("│", "muted")]
 
 
-def _label(message: Request | Response) -> tuple[str, str]:
+def _label(message: str) -> tuple[str, str]:
+    first, *rest = message.splitlines() or [""]
+    headers = {}
+    for line in rest:
+        name, colon, value = line.partition(":")
+        if not colon:  # the blank line, and the body after it
+            break
+        headers[canonical_name(name.strip())] = value.strip().lower()
     notes = []
-    if message.headers.get("Content-Type", "").lower().startswith("application/sdp"):
+    if headers.get("content-type", "").startswith("application/sdp"):
         notes.append("SDP")
-    if isinstance(message, Request):
-        text, color = message.method, "muted" if message.method == "ACK" else "blue"
-        if any(n in message.headers for n in ("Authorization", "Proxy-Authorization")):
-            notes.append("auth")
+    if status := _STATUS.match(first):
+        text = f"{status[1]} {status[2]}"
+        color = _status_color(int(status[1]))
     else:
-        text = f"{message.status_code} {message.reason}"
-        color = _status_color(message.status_code)
+        text = first.partition(" ")[0]
+        color = "muted" if text == "ACK" else "blue"
+        if "authorization" in headers or "proxy-authorization" in headers:
+            notes.append("auth")
     return clean(f"{text} ({', '.join(notes)})" if notes else text), color
 
 
