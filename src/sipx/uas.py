@@ -642,6 +642,7 @@ class Uas:
                     parse_sdp(ours, limits=limits),
                     parse_sdp(request.body, limits=limits),
                     codecs=call._codecs if call else None,
+                    holding=dialog.holding,
                 )
             except ParseError:
                 return Response.for_request(request, 488)

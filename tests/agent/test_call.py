@@ -218,6 +218,31 @@ async def test_hold_and_resume_through_the_call() -> None:
         await call.bye()
 
 
+@pytest.mark.parametrize("late_offer", [False, True])
+async def test_our_hold_lasts_until_resume(late_offer: bool) -> None:
+    answered: asyncio.Future[Call] = asyncio.get_running_loop().create_future()
+    async with agents() as (callee, caller, uri):
+
+        @callee.on_call
+        async def incoming(call: IncomingCall) -> None:
+            answered.set_result(await call.answer(ANSWER))
+
+        call = await caller.call(uri, OFFER)
+        active = await answered
+        await call.hold()
+        if late_offer:  # the offer comes in the 200, our answer in the ACK
+            active.on_offer(lambda offer: ANSWER)
+            await call.reinvite()
+        else:
+            await active.reinvite(ANSWER)
+        assert parse_sdp(ANSWER).media[0].direction == "sendrecv"
+        assert b"a=sendonly" in call.local_sdp
+        await call.resume()
+        await active.reinvite(ANSWER)
+        assert b"a=sendrecv" in call.local_sdp
+        await call.bye()
+
+
 async def test_a_bye_handler_still_ends_the_call() -> None:
     answered: asyncio.Future[Call] = asyncio.get_running_loop().create_future()
     byes: list[str] = []

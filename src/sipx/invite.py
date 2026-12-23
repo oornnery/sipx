@@ -395,7 +395,10 @@ class Calls:
         if ours is None:
             raise DialogError("no SDP of ours in this dialog")
         offer = next_version(parse_sdp(ours, limits=self.settings.limits), direction)
-        return await self._reinvite(dialog, body=offer.to_bytes())
+        response = await self._reinvite(dialog, body=offer.to_bytes())
+        if response.is_success:
+            dialog.holding = direction == "sendonly"
+        return response
 
     async def _offer(
         self: AsyncUserAgent,
@@ -482,6 +485,7 @@ class Calls:
                     parse_sdp(ours, limits=limits),
                     parse_sdp(offer, limits=limits),
                     codecs=call._codecs if call else None,
+                    holding=dialog.holding,
                 ).to_bytes()
                 if call is not None:
                     call._renegotiate(offer, updated, local_is_offerer=False)

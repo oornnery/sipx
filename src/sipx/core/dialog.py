@@ -109,9 +109,11 @@ class Dialog:
         invite_cseq: CSeq number of our INVITE that the next ACK confirms.
         initiator: this side sent the dialog-creating request, so it owns
             the Call-ID (the glare back-off of §14.1 depends on it).
+        holding: this side has the peer on hold, until it resumes.
     """
 
     __slots__ = (
+        "holding",
         "id",
         "initiator",
         "invite_cseq",
@@ -151,6 +153,7 @@ class Dialog:
         self.secure = secure
         self.invite_cseq = invite_cseq
         self.initiator = initiator
+        self.holding = False
 
     def __repr__(self) -> str:
         return f"Dialog(state={self.state!r}, call_id={self.id.call_id!r})"

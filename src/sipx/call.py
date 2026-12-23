@@ -227,7 +227,11 @@ class Call:
         return await self._ua._bye(self.dialog, headers=headers, body=body)
 
     async def hold(self) -> Response:
-        """Re-offer this side's SDP as ``sendonly`` (RFC 6337 §5.3)."""
+        """Re-offer this side's SDP as ``sendonly`` (RFC 6337 §5.3).
+
+        The hold lasts until :meth:`resume`: an offer of the peer answered
+        without :meth:`on_offer` does not end it.
+        """
         return self._track(await self._ua._hold(self.dialog))
 
     async def resume(self) -> Response:
