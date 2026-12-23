@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from tuitela import Click, MouseMove, Release
 from tuitela.testing import Tester
 
 from sipx.cli import main
@@ -207,3 +208,62 @@ def test_the_ladder_has_the_addresses_and_colours(root, size) -> None:
         screen.press("tab")
     screen.press(*["ctrl+right"] * 20)  # no room left for the ladder
     screen.press("f2", "f3", *["ctrl+right"] * 20).resize(30, 20).screen()
+
+
+def drag(screen: Tester, start: tuple[int, int], end: tuple[int, int]) -> str | None:
+    """What a drag of the mouse copies."""
+    for event in (Click(*start), MouseMove(*end, "left"), Release(*end)):
+        screen.batch(event)  # as the terminal gives them
+    return screen.app.copied
+
+
+def test_reads_and_copies_the_message(root) -> None:
+    file = Path(__file__).parents[3] / "examples/scenarios/calls.py"
+    (root / "scenarios/first.py").write_text(file.read_text("utf-8"), "utf-8")
+    screen = opened(root).press("f5", "f3", "up", "up", "c")
+    assert screen.app.copied == screen.model.messages.current.message
+    screen.press("tab")
+    assert "INVITE sip:busy" in screen.screen()
+    screen.press("down")  # scrolls, and stays on the same message
+    assert "INVITE sip:busy" not in screen.screen()
+    screen.press(*["down"] * 90, "up", *["up"] * 90)
+    lines = screen.screen().splitlines()
+    y = next(y for y, line in enumerate(lines) if "INVITE sip:busy" in line)
+    x = lines[y].index("INVITE sip:busy")
+    assert drag(screen, (x, y), (x + 5, y)) == "INVITE"
+
+
+@pytest.mark.parametrize("vi", [False, True])
+def test_copies_from_the_editor(root, vi: bool) -> None:
+    screen = Tester(app(root, vi=vi), (130, 34), cmds=True).press("down", "enter")
+    screen.press(*(("v", "e") if vi else ["shift+right"] * 4), "ctrl+c")
+    assert screen.app.copied == "from"
+    assert screen.running and not screen.model.dirty
+    screen.press("f2")
+    assert screen.model.selected == ""  # out of sight
+
+
+def test_copies_a_block_in_vi(root) -> None:
+    screen = Tester(app(root, vi=True), (130, 34), cmds=True).press("down", "enter")
+    screen.press("i", *"abc", "enter", *"def", "enter", "esc", "g", "g")
+    screen.press("ctrl+v", "j", "l", "ctrl+c")
+    assert screen.app.copied == "ab\nde"
+    assert screen.running
+
+
+def test_another_message_starts_at_its_top(root) -> None:
+    file = Path(__file__).parents[3] / "examples/scenarios/calls.py"
+    (root / "scenarios/first.py").write_text(file.read_text("utf-8"), "utf-8")
+    screen = opened(root).press("f5", "f3", "up", "up", "tab", *["down"] * 5)
+    assert "INVITE sip:busy" not in screen.screen()
+    screen.press("f5", "f3", "up", "up")  # the same place in the ladder, a new call
+    assert "INVITE sip:busy" in screen.screen()
+
+
+def test_the_mouse_copies_code_without_line_numbers(root) -> None:
+    screen = opened(root)
+    lines = screen.screen().splitlines()
+    y = next(y for y, line in enumerate(lines) if "async def good" in line)
+    x = lines[y].index("async def good")
+    copied = drag(screen, (x, y), (x + 20, y + 1))
+    assert copied == 'async def good(ua, env):\n    print("hello")'

@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 5.0.12 - 2026-12-23
+
+### Added
+
+- `sipx bench`: the mouse, `ctrl+c` in the editor and `c` in the ladder copy text.
+
+### Changed
+
+- `sipx bench`: the ladder and the message are side by side, below the editor and
+  the checks. `tab` goes from the ladder to the message, and the arrows scroll it.
+
 ## 5.0.11 - 2026-12-23
 
 ### Added

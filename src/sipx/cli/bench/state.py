@@ -54,6 +54,7 @@ class Bench(Model):
     """The messages of :attr:`shown`."""
     tree_split: SplitPaneState = SplitPaneState(0.26)
     runs_split: SplitPaneState = SplitPaneState(0.34)
+    checks_split: SplitPaneState = SplitPaneState(0.62)
     ladder_split: SplitPaneState = SplitPaneState(0.5)
     width: int = 100
     height: int = 30
@@ -78,6 +79,25 @@ class Bench(Model):
     @property
     def browsing(self) -> bool:
         return self.page == "runs"
+
+    @property
+    def reading(self) -> bool:
+        """A message is picked."""
+        return self.messages.current is not None
+
+    @property
+    def selected(self) -> str:
+        """The text selected in the editor."""
+        if not self.editing:
+            return ""
+        if isinstance(self.editor, ModalEditorState):
+            if block := self.editor.block():
+                first, last, left, right = block
+                lines = self.editor.text.split("\n")[first : last + 1]
+                return "\n".join(line[left:right] for line in lines)
+            start, end = self.editor.visual_span() or (0, 0)
+            return self.editor.text[start:end]
+        return self.editor.copy()
 
     @property
     def shown(self) -> Run | None:

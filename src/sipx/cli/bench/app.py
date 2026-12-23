@@ -58,6 +58,7 @@ def app(root: Path, env: str | None = None, *, vi: bool = False) -> App:
         partial(view, open_file=pick_file, open_message=open_message, on_command=typed),
         keys=AppKeys(quit=("q", "ctrl+c", "ctrl+q"), theme=None),
         confirm_quit=_unsaved,
+        select=True,
     )
 
 
@@ -395,6 +396,16 @@ def _found(m: Bench, at: int) -> Bench:
 @update.key("f3", help="messages", keep=True)
 def to_messages(m: Bench) -> Result:
     return m, fx.focus("messages")
+
+
+@update.key("ctrl+c", help="copy", when="selected", keep=True)
+def copy_selected(m: Bench) -> Result:
+    return m, [fx.copy(m.selected), fx.toast("copied", "success")]
+
+
+@update.key("c", help="copy message", when="reading")
+def copy_message(m: Bench) -> Result:
+    return m, [fx.copy(m.messages.current.message), fx.toast("copied", "success")]
 
 
 def open_message(m: Bench, row: ladder.Row) -> Result:
