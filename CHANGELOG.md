@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 5.0.4 - 2026-12-23
+
+### Added
+
+- A skill that teaches AI agents to use the library and the command:
+  `npx skills add oornnery/sipx`.
+
+### Fixed
+
+- Over TCP, a request to a name with several addresses goes over the connection
+  already open. Before, each request first tried again the addresses that refuse,
+  which takes about two seconds each on Windows.
+
 ## 5.0.3 - 2026-12-23
 
 ### Added

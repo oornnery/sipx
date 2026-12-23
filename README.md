@@ -50,8 +50,7 @@ audio and DTMF.
 
 In: REGISTER with Digest; INVITE, ACK, BYE, CANCEL; dialogs and transactions;
 SDP offer/answer; RTP with G.711, RTCP, DTMF (RFC 4733 and INFO); UDP, TCP and
-TLS;
-OPTIONS, MESSAGE, INFO; hold and resume; PRACK; session timers;
+TLS; OPTIONS, MESSAGE, INFO; hold and resume; PRACK; session timers;
 SUBSCRIBE/NOTIFY, presence, BLF, PUBLISH; REFER and Replaces; identity headers;
 `rport` and keep-alive; a redacted SIP trace and a call report.
 
@@ -80,8 +79,8 @@ the system trusts. For a private one, name its PEM file:
 `tls_ca="ca.crt"`. The check cannot be turned off.
 
 Calls come in over the connection to the registrar:
-`register(keepalive=25)` keeps it open and registers again if it is lost. To accept connections as
-well, give a certificate and an address:
+`register(keepalive=25)` keeps it open and registers again if it is lost. To
+accept connections as well, give a certificate and an address:
 `tls_cert="host.crt", tls_key="host.key", local_address=("0.0.0.0", 5061)`.
 
 TLS covers the signalling. Audio is still plain RTP.
@@ -236,6 +235,20 @@ arguments and 130 after Ctrl-C in plain text.
 
 More in [`examples/`](examples/): each script says how to run it.
 
+## Skill for AI agents
+
+[`skills/sipx/`](skills/sipx/SKILL.md) is an [Agent Skill](https://agentskills.io):
+it teaches an agent such as Claude Code to use the library and the command, with
+the API, how to test without a server and what to look at when a call fails.
+
+```bash
+npx skills add oornnery/sipx        # this project
+npx skills add oornnery/sipx -g     # every project of your user
+```
+
+Without Node, copy `skills/sipx/` to `~/.claude/skills/`, or to
+`.claude/skills/` in one project.
+
 ## Layout
 
 | Path                  | What                                                 |
@@ -245,6 +258,7 @@ More in [`examples/`](examples/): each script says how to run it.
 | `src/sipx/transport/` | UDP, TCP and TLS                                     |
 | `src/sipx/rtp.py`     | `RtpSession`                                         |
 | `src/sipx/cli/`       | the `sipx` command                                   |
+| `skills/sipx/`        | the skill for AI agents                              |
 
 `import sipx` gives the public API.
 

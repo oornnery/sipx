@@ -5,12 +5,12 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Pending
 
-- [ ] a skill that teaches the library (`skills/sipx`)
 - [ ] `sipx run`: a test plan in a file
 - [ ] `sipx bench`: requests, scripts and templates in a full-screen editor
 
 ## Done
 
+- [x] a skill that teaches the library, `skills/sipx` (5.0.4)
 - [x] TLS: `transport="tls"`, `sips:`, certificate check, own CA (5.0.3)
 - [x] the command line: live call, ladder, `answer`, `watch`, `send`, `--json`
   (5.0.2)
