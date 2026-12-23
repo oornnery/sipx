@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## 5.0.0 - 2026-12-22
+## 5.0.0 - 2026-12-23
 
 A rebuild. The API of 4.0.0 is gone: [docs/migration.md](docs/migration.md).
 The changes below are relative to 4.0.0.
@@ -38,6 +38,27 @@ The changes below are relative to 4.0.0.
 
 ### By development version
 
+- `5.0.0`: fixes of issues 30 to 49.
+  - Calls: `call()` that raises ends its INVITE; a 200 that was not sent
+    creates no call; a re-INVITE or BYE that crosses the ACK, a CANCEL or
+    another re-INVITE is answered correctly; `bye()` right after answering
+    waits for the ACK; `wait()` returns when the agent closes.
+  - Hold: a session-level direction counts, and our hold lasts until
+    `resume()`. New: `SessionDescription.direction_for()`,
+    `answer_update(holding=)`, `Dialog.holding`.
+  - Registrations and subscriptions: an `on_change` handler that raises is
+    logged and one that closes the registration works; a failed refresh is
+    tried again until the expiry; a CSeq is never reused.
+  - Media: every agreed codec is decoded (new: `NegotiatedAudio.codecs`);
+    `send_dtmf()` neither repeats nor loses digits; a late DTMF packet repeats
+    nothing; `RtpSession.receive_dtmf()` raises `TransportError` once closed.
+  - Transport: a TCP peer that does not read, floods pings or closes at once
+    no longer blocks or breaks the agent; a lone CRLF keeps the connection;
+    over TCP every address of a host name is tried and the Contact has the
+    listening port.
+  - Messages and Digest: `tel:` addresses and white space in From and To are
+    accepted; a rejected password is not sent again; the ACK carries the
+    credentials of its INVITE; the session timer respects `Min-SE`.
 - `5.0.0`: the 487 that answers a cancelled INVITE reaches the
   `outgoing_response` hook, like every other response.
 - `5.0.0.dev26`: `Registration.close()` during a refresh waits for it, so

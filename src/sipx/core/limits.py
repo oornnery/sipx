@@ -53,7 +53,8 @@ class Limits:
     max_stream_message_seconds: int = 32
     """Seconds a TCP or TLS peer has to send its first message after the
     connection opens, and to finish each message once it starts one; a
-    connection that does not is closed."""
+    connection that does not is closed. A send waits as long for a peer that
+    does not read."""
 
     max_server_transactions: int = 10_000
     """Most received requests the agent keeps a transaction for at once; past

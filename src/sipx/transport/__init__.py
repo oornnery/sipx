@@ -29,7 +29,7 @@ A TCP transport keeps at most ``limits.max_stream_connections``
 connections and closes each one accepted past that. A connection must send
 its first message, and finish every message it starts, within
 ``limits.max_stream_message_seconds``, or it is closed; idle between
-messages is fine.
+messages is fine. A send waits at most as long for a peer that does not read.
 
 Received packets wait in a bounded queue. When the reader falls behind,
 stream connections stop being read (TCP backpressure) and UDP datagrams are

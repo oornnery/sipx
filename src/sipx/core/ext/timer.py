@@ -98,8 +98,9 @@ def negotiate(
     requested interval is below ``minimum`` and the UAC understands
     timers, the ``Min-SE`` for a ``422`` (a UAC that does not would not
     understand the 422, so it gets ``minimum`` instead). A request without
-    ``Session-Expires`` gets ``wanted``, raised to its ``Min-SE``. The refresher is the one the UAC
-    asked for, else the UAC when it supports timers, else this side.
+    ``Session-Expires`` gets ``wanted``, raised to its ``Min-SE``. The
+    refresher is the one the UAC asked for, else the UAC when it supports
+    timers, else this side.
     """
     requested = SessionExpires.of(request)
     supported = supports_timer(request)
