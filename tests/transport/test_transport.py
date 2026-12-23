@@ -272,9 +272,9 @@ async def stalled_client(server: TCPTransport):
     writer.transport.pause_reading()
     await asyncio.sleep(0.05)  # let the server accept it
     remote = writer.get_extra_info("sockname")[:2]
-    # Windows takes one send of any size while its buffer is empty: fill it.
-    server._writers[remote].write(bytes(32_000_000))
-    await asyncio.sleep(0.05)
+    # With a send buffer, Windows takes a send of any size at once.
+    sending = server._writers[remote].get_extra_info("socket")
+    sending.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 0)
     return writer, remote
 
 
