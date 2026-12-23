@@ -43,6 +43,8 @@ if TYPE_CHECKING:
 RETRY_DELAY = 30.0
 """Seconds before retrying a refresh that failed."""
 _LOGGER = logging.getLogger("sipx")
+# A refresh that gets one of these ends the subscription (RFC 6665 §4.1.2.2).
+_ENDS_SUBSCRIPTION = {404, 405, 410, 416, *range(480, 486), 489, 501, 604}
 
 
 def refresh_delay(expires: int) -> float:
@@ -455,7 +457,9 @@ class Subscription:
 
     NOTIFY requests for the subscription are answered ``200`` by the
     client and queued; read them with :meth:`receive` or ``async for``.
-    The queue keeps the newest :attr:`max_queued` NOTIFYs.
+    The queue keeps the newest :attr:`max_queued` NOTIFYs. A refresh that
+    fails is tried again until the granted time runs out; a ``481`` or
+    another status of RFC 6665 §4.1.2.2 ends the subscription.
 
     Attributes:
         state: ``Subscription-State`` of the last NOTIFY, or ``None``.
@@ -509,22 +513,31 @@ class Subscription:
     def _accepted(self, response: Response) -> None:
         granted = _seconds(response.headers.get("Expires"))
         self.expires = self.requested if granted is None else granted
-        if self._task is None and not self.terminated:
-            delay = refresh_delay(self.expires)
-            self._task = self._ua.spawn(self._refresh_after(delay))
+        # Nothing to refresh when 0 was granted: a fetch of the state (§4.4.3).
+        if self.expires and self._task is None and not self.terminated:
+            self._task = self._ua.spawn(self._refresh(self.expires))
 
-    async def _refresh_after(self, delay: float) -> None:
-        await asyncio.sleep(delay)
-        self._task = None
-        try:
-            response = await self._resubscribe(self.requested)
-        except SipError:
-            self._end(SubscriptionState("terminated", reason="timeout"))
-            return
-        if response.is_success:
-            self._accepted(response)
-        else:
-            self._end(SubscriptionState("terminated", reason="rejected"))
+    async def _refresh(self, expires: int) -> None:
+        """Refresh what was granted for ``expires`` s, again while it lasts."""
+        now = asyncio.get_running_loop().time
+        deadline, delay = now() + expires, refresh_delay(expires)
+        while True:
+            await asyncio.sleep(delay)
+            response = None
+            with contextlib.suppress(SipError):
+                response = await self._resubscribe(self.requested)
+            if response is not None and response.is_success:
+                self._task = None
+                self._accepted(response)
+                return
+            refused = response and response.status_code in _ENDS_SUBSCRIPTION
+            left = deadline - now()
+            if refused or left <= 0:
+                self._task = None
+                reason = "rejected" if refused else "timeout"
+                self._end(SubscriptionState("terminated", reason=reason))
+                return
+            delay = max(min(RETRY_DELAY, left / 2), self._ua.settings.t1)
 
     async def _resubscribe(self, expires: int) -> Response:
         if self.dialog is None:

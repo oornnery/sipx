@@ -297,6 +297,49 @@ async def test_notify_before_2xx_creates_dialog() -> None:
         assert list(ua.dialogs) == [subscription.dialog.id]
 
 
+async def subscribed_statuses(
+    monkeypatch, statuses: list[int], expires: int = 1, wait: float = 0.3
+) -> tuple[int, str | None]:
+    """SUBSCRIBEs sent in ``wait`` s, and the reason the subscription ended."""
+    monkeypatch.setattr("sipx.managed.refresh_delay", lambda expires: expires / 20)
+    monkeypatch.setattr("sipx.managed.RETRY_DELAY", 0.05)
+    seen: list[Request] = []
+    async with (
+        AsyncUserAgent(**settings()) as server,
+        AsyncUserAgent(**settings(t1=0.01)) as ua,
+    ):
+
+        @server.on("SUBSCRIBE")
+        async def on_subscribe(request: Request) -> Response:
+            seen.append(request)
+            status = statuses[min(len(seen), len(statuses)) - 1]
+            headers = [contact(server), ("Expires", request.headers["Expires"])]
+            tag = None if request.to_tag else new_tag()
+            return Response.for_request(request, status, to_tag=tag, headers=headers)
+
+        subscription = await ua.subscribe(address(server), "presence", expires=expires)
+        await asyncio.sleep(wait)
+        return len(seen), subscription.state and subscription.state.reason
+
+
+async def test_a_fetch_subscribes_once(monkeypatch) -> None:
+    assert await subscribed_statuses(monkeypatch, [200], expires=0) == (1, None)
+
+
+async def test_a_refused_refresh_is_tried_again(monkeypatch) -> None:
+    sent, reason = await subscribed_statuses(monkeypatch, [200, 503, 503, 200])
+    assert sent >= 4 and reason is None
+
+
+async def test_a_refresh_that_keeps_failing_ends_at_the_expiry(monkeypatch) -> None:
+    sent, reason = await subscribed_statuses(monkeypatch, [200, 503], wait=1.2)
+    assert sent > 3 and reason == "timeout"
+
+
+async def test_a_481_to_a_refresh_ends_the_subscription(monkeypatch) -> None:
+    assert await subscribed_statuses(monkeypatch, [200, 481]) == (2, "rejected")
+
+
 async def test_refer_reports_progress() -> None:
     async with (
         AsyncUserAgent(**settings()) as server,
