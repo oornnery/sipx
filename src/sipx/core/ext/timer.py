@@ -21,6 +21,7 @@ RFCs observed:
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 from typing import Literal
 
@@ -97,12 +98,16 @@ def negotiate(
     requested interval is below ``minimum`` and the UAC understands
     timers, the ``Min-SE`` for a ``422`` (a UAC that does not would not
     understand the 422, so it gets ``minimum`` instead). A request without
-    ``Session-Expires`` gets ``wanted``. The refresher is the one the UAC
+    ``Session-Expires`` gets ``wanted``, raised to its ``Min-SE``. The refresher is the one the UAC
     asked for, else the UAC when it supports timers, else this side.
     """
     requested = SessionExpires.of(request)
     supported = supports_timer(request)
-    delta = requested.delta if requested else max(wanted, minimum)
+    floor = 0  # the request's own Min-SE: our interval must not go below it
+    with contextlib.suppress(ParseError):
+        value = request.headers.get("Min-SE", "").partition(";")[0]
+        floor = SessionExpires.parse(value).delta
+    delta = requested.delta if requested else max(wanted, minimum, floor)
     if delta < minimum:
         if supported:
             return minimum
