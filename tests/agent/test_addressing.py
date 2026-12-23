@@ -41,6 +41,18 @@ async def options_by_name(monkeypatch, transport: str) -> None:
         assert response.status_code == 200
 
 
+async def test_tcp_contact_keeps_the_listening_port() -> None:
+    async with (
+        AsyncUserAgent(local_address=LOCAL, transport="tcp") as server,
+        AsyncUserAgent(local_address=LOCAL, transport="tcp") as client,
+    ):
+        server.on("OPTIONS")(answer)
+        host, port = server.transport.local_address
+        await client.options(f"sip:{host}:{port};transport=tcp")
+        listening = client.transport.local_address[1]
+        assert f"@127.0.0.1:{listening};" in client._contact("<sip:alice@x>")
+
+
 async def test_udp_resolves_for_the_family_of_its_socket(monkeypatch) -> None:
     await options_by_name(monkeypatch, "udp")
 

@@ -96,6 +96,12 @@ class Routing:
         if settings.public_address is not None:
             return settings.public_address
         if self._learned is not None:
+            if isinstance(self._transport, TCPTransport):
+                # The learned port is that of one outgoing connection; new
+                # ones are accepted on the listening port. Not listening, it
+                # still names the connection the peer already has.
+                with contextlib.suppress(TransportError):
+                    return self._learned[0], self._transport.local_address[1]
             return self._learned
         local: Address = ("0.0.0.0", 0)
         if self._transport is not None:
