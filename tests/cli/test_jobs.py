@@ -9,12 +9,12 @@ import wave
 import pytest
 from tuitela.testing import Tester
 
-from sipx import AsyncUserAgent, IncomingCall, Request, StatusError
+from sipx import AsyncUserAgent, IncomingCall, Request, SipError, StatusError
 from sipx.cli import main
 from sipx.cli.answer import AnswerJob
 from sipx.cli.audio import read_wav
 from sipx.cli.call import CallJob
-from sipx.cli.live import screen
+from sipx.cli.live import _Done, screen
 from sipx.cli.send import fill, load_env
 from sipx.cli.text import clean
 from sipx.cli.watch import WatchJob, call_state, target_uri
@@ -125,8 +125,6 @@ async def test_live_call_keys_hang_up_with_bye() -> None:
         await until(lambda: job.held)
         shown = text(job.lines(80, 24))
         assert "on hold" in shown and "h resume" in shown and "INVITE" not in shown
-        job.key("l")
-        assert "INVITE (SDP)" in text(job.lines(80, 24))
         running.cancel()  # what q does
         await asyncio.wait({running})
         assert job.stopped() == 0
@@ -391,6 +389,60 @@ async def test_screen_draws_the_job_and_reads_its_keys() -> None:
         assert "calling  sip:bob@127.0.0.1" in tester.screen()
         tester.press("l")
         assert job.show_ladder
+
+
+def ladder_job(messages: int = 1) -> CallJob:
+    job = call_job("sip:bob@h", ladder=True, duration=None)
+    job._since = asyncio.get_running_loop().time()
+    request = Request("OPTIONS", "sip:bob@h")
+    request.headers.add("Call-ID", "one")
+    request.headers.add(
+        "Authorization", 'Digest username="me", realm="r", response="0123abcd"'
+    )
+    for number in range(30):
+        request.headers.add(f"X-Line-{number}", "x " * 100 + f"end-{number}")
+    for _ in range(messages):
+        job.ladder._sent(request)
+    return job
+
+
+async def refused() -> int:
+    raise SipError("486 Busy Here")
+
+
+@pytest.mark.parametrize("width", [80, 140])
+async def test_the_messages_of_the_ladder_can_be_read(width: int) -> None:
+    job = ladder_job(12)
+    job.ladder.media, job.ladder.media_at = "RTP PCMU", 11
+    tester = Tester(screen(job, refused), (width, 30))
+    assert "OPTIONS (auth)" in tester.screen()
+    assert "Call-ID" not in tester.screen()
+    tester.press("up")
+    assert job.ladder.selected == 11
+    tester.press("up")
+    assert job.ladder.selected == 10
+    shown = tester.screen()
+    assert "Call-ID: one" in shown and "0123abcd" not in shown
+    assert sum(line.startswith(">") for line in shown.splitlines()) == 1
+    assert "cancel" in shown  # the keys stay in view
+    tester.press("pgdn", "pgdn")
+    shown = tester.screen()
+    assert "Call-ID: one" not in shown
+    tester.press(*["pgdn"] * 60)
+    bottom = tester.screen()
+    assert "end-29" in bottom  # the last line, below others that wrap
+    tester.press("pgup")
+    assert tester.screen() != bottom
+
+
+async def test_an_open_ladder_stays_after_the_call() -> None:
+    tester = Tester(screen(ladder_job(), refused), (100, 30))
+    tester.send(_Done(SipError("486 Busy Here")))
+    assert "486 Busy Here" in tester.screen() and "q close" in tester.screen()
+    tester.press("up")
+    assert "Call-ID: one" in tester.screen()
+    tester.press("q")
+    assert tester.model.closed and isinstance(tester.model.result, SipError)
 
 
 async def test_json_and_ladder_exclude_each_other() -> None:

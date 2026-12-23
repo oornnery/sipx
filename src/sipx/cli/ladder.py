@@ -1,23 +1,30 @@
-"""The SIP ladder of one call: who sent what, and when."""
+"""The SIP ladder of one call: who sent what, when, and the messages."""
 
 from __future__ import annotations
 
 import asyncio
+import textwrap
 from dataclasses import dataclass
 
-from sipx import EventHooks, Request, Response
+from sipx import EventHooks, Request, Response, redact
 from sipx.cli.text import Line, clean
 
 _MARGIN = 10  # the time column
 _MAX_WIDTH = 64
+WIDTH = _MARGIN + 3 + _MAX_WIDTH
+"""The widest a ladder gets."""
 
 
 @dataclass(slots=True)
-class _Row:
+class Row:
+    """One message."""
+
     seconds: float
     sent: bool
     text: str
     color: str
+    message: str
+    """The whole message, credentials masked."""
 
 
 class Ladder:
@@ -27,8 +34,13 @@ class Ladder:
         self.peer = clean(peer)
         self.media = ""
         """Text of the audio row, set once the call is up."""
-        self._media_at = 0
-        self._rows: list[_Row] = []
+        self.media_at = 0
+        """How many of :attr:`rows` came before the audio."""
+        self.rows: list[Row] = []
+        self.selected: int | None = None
+        """The row a person picked on the live screen."""
+        self.scroll = 0
+        """Lines of its message above the ones shown."""
         self._start: float | None = None
 
     def hooks(self) -> EventHooks:
@@ -43,7 +55,26 @@ class Ladder:
 
     def answered(self) -> None:
         """The audio row goes after the messages seen so far."""
-        self._media_at = len(self._rows)
+        self.media_at = len(self.rows)
+
+    def move(self, step: int) -> None:
+        """Pick the message ``step`` below; the last one when none is picked."""
+        if self.rows:
+            at = len(self.rows) if self.selected is None else self.selected
+            self.selected = min(max(at + step, 0), len(self.rows) - 1)
+            self.scroll = 0
+
+    def message(self, width: int, height: int) -> list[str]:
+        """The part of the picked message that fits, and :attr:`scroll` kept in it."""
+        if self.selected is None:
+            return []
+        lines = [
+            part
+            for line in self.rows[self.selected].message.splitlines()
+            for part in textwrap.wrap(line, max(width, 1)) or [""]
+        ]
+        self.scroll = max(0, min(self.scroll, len(lines) - height))
+        return lines[self.scroll : self.scroll + height]
 
     def _sent(self, message: Request | Response) -> None:
         self._add(message, sent=True)
@@ -56,25 +87,41 @@ class Ladder:
         if self._start is None:
             self._start = now
         text, color = _label(message)
-        self._rows.append(_Row(now - self._start, sent, text, color))
+        whole = "\n".join(clean(line) for line in redact(message).splitlines())
+        self.rows.append(Row(now - self._start, sent, text, color, whole))
 
-    def lines(self, width: int = 80, last: int | None = None) -> list[Line]:
-        """The ladder at most ``width`` wide, or only its ``last`` rows."""
+    def lines(self, width: int = 80, height: int | None = None) -> list[Line]:
+        """The ladder as text, at most ``width`` wide.
+
+        With ``height``, only the rows that fit: around the picked message, or
+        the last ones. The picked message is marked.
+        """
         inner = min(width - _MARGIN - 3, _MAX_WIDTH)
-        rows = [_arrow(row, inner) for row in self._rows]
+        rows = [
+            _arrow(row, inner, at == self.selected) for at, row in enumerate(self.rows)
+        ]
+        at = len(rows) if self.selected is None else self.selected
         if self.media:
             text = f" {self.media} ".center(inner, "═")
-            rows.insert(self._media_at, _between("", text, "muted"))
-        if last is not None:
-            rows = rows[-last:] if last > 0 else []
+            rows.insert(self.media_at, _between("", text, "muted"))
+            at += at >= self.media_at
+        if height is not None:
+            shown = max(1, height - 1)
+            first = max(0, min(at - shown // 2, len(rows) - shown))
+            rows = rows[first : first + shown]
         peer = self.peer[: inner - 4]
         return [[" " * _MARGIN, f"sipx{peer:>{inner - 2}}"], *rows]
 
 
-def _arrow(row: _Row, inner: int) -> Line:
+def _arrow(row: Row, inner: int, picked: bool) -> Line:
     text = f" {row.text[: inner - 6]} ".center(inner - 2, "─")
     drawn = f"─{text}▶" if row.sent else f"◀{text}─"
-    return _between(f"{row.seconds:.3f}", drawn, row.color)
+    line = _between(f"{row.seconds:.3f}", drawn, row.color)
+    return (
+        [(f">{row.seconds:>{_MARGIN - 2}.3f} │", "green"), *line[1:]]
+        if picked
+        else line
+    )
 
 
 def _between(time: str, drawn: str, color: str) -> Line:
@@ -87,7 +134,7 @@ def _label(message: Request | Response) -> tuple[str, str]:
         notes.append("SDP")
     if isinstance(message, Request):
         text, color = message.method, "muted" if message.method == "ACK" else "blue"
-        if {"Authorization", "Proxy-Authorization"} & {*message.headers}:
+        if any(n in message.headers for n in ("Authorization", "Proxy-Authorization")):
             notes.append("auth")
     else:
         text = f"{message.status_code} {message.reason}"

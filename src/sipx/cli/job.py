@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sipx import AsyncUserAgent
+from sipx.cli.ladder import Ladder
 from sipx.cli.text import Line, emit
 
 
@@ -15,13 +16,20 @@ class Job:
     """
 
     live = False
+    ladder: Ladder | None = None
+    show_ladder = False
+    """Whether the live screen shows :attr:`ladder`."""
+    stays = False
+    """Whether an open ladder keeps the live screen after the work is done."""
+    ended = False
+    """The work is done and the live screen is still there."""
 
     async def run(self, ua: AsyncUserAgent) -> int:
         """Do the work and return the exit code."""
         raise NotImplementedError
 
     def lines(self, width: int, height: int) -> list[Line]:
-        """The screen now."""
+        """The screen now; the last line says the keys, and the ladder goes above it."""
         raise NotImplementedError
 
     def summary(self) -> list[Line]:

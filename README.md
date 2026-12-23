@@ -204,7 +204,10 @@ All but `send` take `--aor`, `--user`, `--proxy`, `--transport udp|tcp|tls` and
 
 `pip install "sipx[tui]"` adds a live screen to `call`, `answer` and `watch`,
 drawn below the prompt: call state, audio levels, digits, and keys to dial,
-hold, show the SIP ladder and hang up. In a pipe, with `--json` or `--trace`, or
+hold, show the SIP ladder and hang up. With the ladder open, the up and down
+arrows pick a message and show its text, credentials masked, and page up and
+page down scroll it; after the call the ladder stays until `q`, unless
+`--duration` is given. In a pipe, with `--json` or `--trace`, or
 without the extra, the output is plain text.
 
 - `call` hangs up after 10 seconds, or when you press `q` on the live screen.

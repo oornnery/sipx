@@ -3,7 +3,8 @@
 tuitela is the ``tui`` extra; :func:`available` says whether to use it. The
 job runs on the event loop of the screen, which reads its state ten times a
 second. ``q`` and Ctrl-C cancel the job, so a call ends with BYE or CANCEL
-before the screen closes; a second one closes it at once.
+before the screen closes; a second one closes it at once. An open ladder may
+keep the screen after the job ends (``Job.stays``), to read its messages.
 """
 
 from __future__ import annotations
@@ -17,9 +18,12 @@ from typing import Any
 
 from sipx import SipError
 from sipx.cli.job import Job
-from sipx.cli.text import Line, emit
+from sipx.cli.ladder import WIDTH, Ladder
+from sipx.cli.text import Line, clean, emit
 
 _REFRESH = 0.1  # seconds
+_WIDE = 110  # columns that fit the message beside the ladder
+_PAGE = 5  # lines
 _STYLES = {
     "green": "$success",
     "red": "$error",
@@ -55,6 +59,7 @@ def screen(job: Job, work: Callable[[], Awaitable[int]]) -> Any:
         height: int = 24
         stopping: bool = False
         result: Any = None
+        closed: bool = False
 
     async def session() -> _Done:
         tasks.append(asyncio.ensure_future(work()))
@@ -69,7 +74,11 @@ def screen(job: Job, work: Callable[[], Awaitable[int]]) -> Any:
 
     @update.on(_Done)
     def done(state: State, message: _Done) -> State:
-        raise Quit(state.set(result=message.result))
+        state = state.set(result=message.result)
+        if job.stays and job.show_ladder and not state.closed:
+            job.ended = True
+            return state
+        raise Quit(state.set(closed=True))
 
     @update.on(Resize)
     def resized(state: State, size: Resize) -> State:
@@ -81,21 +90,41 @@ def screen(job: Job, work: Callable[[], Awaitable[int]]) -> Any:
 
     @update.key("q", "ctrl+c")
     def stop(state: State) -> State:
+        if state.result is not None:
+            raise Quit(state.set(closed=True))
         if state.stopping:
-            raise Quit(state.set(result=job.stopped()))
+            raise Quit(state.set(result=job.stopped(), closed=True))
         for task in tasks:
             task.cancel()
         return state.set(stopping=True)
 
     @update.on(Key)
     def pressed(state: State, key: Key) -> State:
+        state = state.set(frame=state.frame + 1)
+        if job.ladder is not None and job.show_ladder:
+            if key.name in ("up", "down"):
+                job.ladder.move(-1 if key.name == "up" else 1)
+                return state
+            if key.name in ("pgup", "pgdn"):
+                job.ladder.scroll += _PAGE if key.name == "pgdn" else -_PAGE
+                return state
         job.key(key.name)
-        return state.set(frame=state.frame + 1)
+        return state
 
     def view(state: State) -> Any:
-        if state.result is None:
-            for line in job.lines(state.width, state.height):
-                yield _text(Text, line)
+        if state.closed:
+            return
+        lines = job.lines(state.width, state.height)
+        if isinstance(state.result, Exception):
+            lines.insert(-2, [(f"  {clean(state.result)}", "red")])
+        ladder = job.ladder if job.show_ladder else None
+        for line in lines[:-2] if ladder else lines:
+            yield _text(Text, line)
+        if ladder:
+            room = state.height - len(lines) - 1
+            yield Text(" ")
+            yield _ladder(ladder, state.width, room)
+            yield _text(Text, lines[-1])
 
     return App(
         State(),
@@ -111,6 +140,30 @@ def screen(job: Job, work: Callable[[], Awaitable[int]]) -> Any:
 def _text(text: Any, line: Line) -> Any:
     parts = [p if isinstance(p, str) else (p[0], _STYLES[p[1]]) for p in line]
     return text(*parts or [" "], wrap=False)
+
+
+def _ladder(ladder: Ladder, width: int, height: int) -> Any:
+    """The ladder, with the message picked in it beside or below."""
+    from tuitela import Col, Panel, Row, Text
+
+    room = max(height, 6)
+
+    def drawn(wide: int, high: int) -> Any:
+        return Col(*(_text(Text, line) for line in ladder.lines(wide, high)))
+
+    if ladder.selected is None:
+        return drawn(width, room)
+
+    def message(wide: int, high: int) -> Any:  # 4 and 2: the border and its padding
+        lines = ladder.message(wide - 4, high - 2)
+        body = Col(*(Text(line or " ", wrap=False) for line in lines))
+        return Panel(body, title="message", width=wide, height=high)
+
+    if width >= _WIDE:
+        half = min(width // 2, WIDTH)
+        return Row(drawn(half, room), message(width - half - 1, room), gap=1)
+    top = min(room // 2, len(ladder.lines()))
+    return Col(drawn(width, top), message(width, room - top))
 
 
 def show(job: Job, work: Callable[[], Awaitable[int]]) -> int:

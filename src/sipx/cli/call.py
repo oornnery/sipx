@@ -21,12 +21,15 @@ _ENDED_BY = {"local": "us", "remote": "them"}
 class CallJob(Job):
     """One outgoing call."""
 
+    ladder: Ladder
+
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
         self.target = clean(args.uri)
         self.pcm = read_wav(args.play) if args.play else b""
         self.ladder = Ladder(self.target)
-        self.show_ladder: bool = args.ladder
+        self.show_ladder = args.ladder
+        self.stays = args.duration is None
         self.rtp: RtpSession | None = None
         self.audio: Audio | None = None
         self.call: Call | None = None
@@ -148,6 +151,10 @@ class CallJob(Job):
 
     def lines(self, width: int, height: int) -> list[Line]:
         elapsed = clock(asyncio.get_running_loop().time() - self._since)
+        if self.ended:
+            keys = [("↑↓", "message"), ("pgup pgdn", "scroll"), ("q", "close")]
+            head = self._result() or [[("✗ ", "red"), self.target]]
+            return [*head, [], _keys(keys)]
         if self.audio is None or self.rtp is None:
             state, body, keys = ("calling", "yellow"), [], [("q", "cancel")]
         else:
@@ -156,6 +163,8 @@ class CallJob(Job):
             hold = "resume" if self.held else "hold"
             keys = [("0-9*#", "digit"), ("h", hold), ("q", "hang up")]
         keys.insert(-1, ("l", "ladder"))
+        if self.show_ladder:
+            keys.insert(-1, ("↑↓", "message"))
         text, color = state
         lines: list[Line] = [
             [("● ", color), text, f"  {self.target}  ", (elapsed, "muted")],
@@ -163,12 +172,7 @@ class CallJob(Job):
         ]
         if self.note:
             lines.append([("  " + self.note, "red")])
-        if self.show_ladder:
-            lines += [[], *self.ladder.lines(width, height - len(lines) - 5)]
-        shown: Line = ["  "]
-        for name, what in keys:
-            shown += [name, (f" {what}   ", "muted")]
-        return [*lines, [], shown]
+        return [*lines, [], _keys(keys)]
 
     def _media(self, audio: Audio, rtp: RtpSession) -> list[Line]:
         lost, jitter = max(0, rtp.stats.lost), rtp.stats.jitter_ms
@@ -187,12 +191,18 @@ class CallJob(Job):
         return lines
 
     def summary(self) -> list[Line]:
+        self.ladder.selected = None
         lines = [*self.ladder.lines(), []] if self.show_ladder else []
+        return lines + self._result()
+
+    def _result(self) -> list[Line]:
+        """How the call went; nothing when an error says it."""
         report = self.report
         if self.cancelled:
-            return [*lines, [("✗ ", "yellow"), "cancelled before an answer"]]
+            return [[("✗ ", "yellow"), "cancelled before an answer"]]
         if self.call is None or report is None:
-            return lines  # the error comes next
+            return []
+        lines: list[Line] = []
         by = _ENDED_BY.get(report.ended_by, report.ended_by)
         lines.append(
             [
@@ -210,3 +220,10 @@ class CallJob(Job):
             )
             lines.append([(text, "muted")])
         return lines
+
+
+def _keys(keys: list[tuple[str, str]]) -> Line:
+    shown: Line = ["  "]
+    for name, what in keys:
+        shown += [name, (f" {what}   ", "muted")]
+    return shown

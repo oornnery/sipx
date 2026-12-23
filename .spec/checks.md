@@ -12,6 +12,7 @@
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-23 | ruff, ty, pytest in four parts (5.0.5) | pass | 893 tests; `sipx call` driven in a pseudo-terminal, 84 and 130 columns, against an agent on loopback |
 | 2026-12-23 | ruff, ty, pytest in four parts (5.0.4) | pass | 890 tests; `sipx answer`, `call` and `options` of the skill against each other on loopback |
 | 2026-12-23 | ruff, ty, pytest in four parts (5.0.3) | pass | 880 tests; `register`, `options`, `call`, `answer` and `watch` over TLS against the Asterisk lab |
 | 2026-12-23 | ruff, ty, pytest in two halves (5.0.2) | pass | 844 tests; `call`, `answer` and `watch` against the Asterisk lab |

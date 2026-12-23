@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 5.0.5 - 2026-12-23
+
+### Added
+
+- `sipx call`: with the ladder open on the live screen, the up and down arrows
+  pick a message and show its text, credentials masked. The ladder stays on the
+  screen after the call, until `q`, unless `--duration` is given.
+
+### Fixed
+
+- The ladder marks the requests that carry credentials with `auth`.
+
 ## 5.0.4 - 2026-12-23
 
 ### Added

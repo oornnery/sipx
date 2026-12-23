@@ -10,6 +10,7 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Done
 
+- [x] read the messages in the ladder of `sipx call` (5.0.5)
 - [x] a skill that teaches the library, `skills/sipx` (5.0.4)
 - [x] TLS: `transport="tls"`, `sips:`, certificate check, own CA (5.0.3)
 - [x] the command line: live call, ladder, `answer`, `watch`, `send`, `--json`

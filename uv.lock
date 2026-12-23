@@ -241,7 +241,7 @@ wheels = [
 
 [[package]]
 name = "sipx"
-version = "5.0.4"
+version = "5.0.5"
 source = { editable = "." }
 
 [package.optional-dependencies]
@@ -330,11 +330,11 @@ wheels = [
 
 [[package]]
 name = "tuitela"
-version = "0.3.9"
+version = "0.3.10"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/50/8e/4bffaf77669982d3c66affee1fe7bdc82e5f9444b04d3342c9ae3622bc7f/tuitela-0.3.9.tar.gz", hash = "sha256:1675968754e929f4251129dd2b9b84b026dcbfe35262b62dcb28a931ac7c04ce", size = 523861, upload-time = "2026-12-23T03:46:40.503Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/71/8b/58b9fd8bb132992f56b4a14a60e0e2550702a58a564e4d5ed586dc2d8e5d/tuitela-0.3.10.tar.gz", hash = "sha256:150645ae34d619f003ea7d56d963c10eac628bee30f4d980867cd0cc71b8be12", size = 539074, upload-time = "2026-12-23T05:43:16.856Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/58/0b/1aab02e6a2337f05f5025ba7ffabd5bab7fadc651b72a02787e77bfe457c/tuitela-0.3.9-py3-none-any.whl", hash = "sha256:e640ea13ac912a97c82bcc956c551e8b43cfda83f987e916e5ec2c9cf4c5c6df", size = 582204, upload-time = "2026-12-23T03:46:38.937Z" },
+    { url = "https://files.pythonhosted.org/packages/cb/0a/bdc579bdbffb0a616131ee418c2b0587440c013e7184a48193687ce7ab0c/tuitela-0.3.10-py3-none-any.whl", hash = "sha256:0191c21cecf4d15cc5bd8d7eafeabff8cf859d2f140b3418075076d8bd4d8e1d", size = 597245, upload-time = "2026-12-23T05:43:14.953Z" },
 ]
 
 [[package]]
