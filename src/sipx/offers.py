@@ -78,8 +78,7 @@ class Offers:
         if dialog.state == "terminated":  # a BYE came meanwhile (§15.1.2)
             return Response.for_request(request, 487)
         if response.is_success:
-            if "Contact" not in response.headers:
-                response.headers.add("Contact", self._contact(dialog.local.to_wire()))
+            self._add_contact(request, response)
             if request.method == "UPDATE":
                 self._grant_timer(request, response, dialog)
                 self._run_granted_timer(request, response, dialog)

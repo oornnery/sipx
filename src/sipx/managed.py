@@ -30,7 +30,6 @@ from sipx.core.errors import (
 from sipx.core.ext import publication
 from sipx.core.ext.events import Event, SubscriptionState, sipfrag, sipfrag_status
 from sipx.core.message import Request, Response
-from sipx.core.message.framing import PING
 from sipx.core.message.headers import CSeq, HeaderInput, Headers
 from sipx.core.message.status import reason_phrase
 from sipx.core.message.uri import URI, NameAddress
@@ -80,8 +79,8 @@ class Registration:
     failed or not.
 
     With ``keepalive`` set, a CRLF ping (RFC 5626 §4.4.1) goes to the
-    registrar every ``keepalive`` seconds, which keeps the NAT binding and,
-    for TCP, the connection the registrar sends requests back on alive.
+    registrar every ``keepalive`` seconds. It keeps the NAT binding, and the TCP
+    or TLS connection that requests come back on; a new one is registered.
 
     Attributes:
         response: the last final response to a REGISTER.
@@ -99,6 +98,7 @@ class Registration:
     ) -> None:
         self._ua = ua
         self.keepalive = keepalive
+        self._moved = asyncio.Event()
         self._pinger: asyncio.Task[object] | None = None
         self._template = request
         self._cseq = request.cseq.number - 1
@@ -158,11 +158,11 @@ class Registration:
             self._pinger = self._ua.spawn(self._ping_loop(self.keepalive))
 
     async def _ping_loop(self, interval: float) -> None:
-        remote = await self._ua._destination(self._template)
         while True:
             await asyncio.sleep(interval)
             with contextlib.suppress(SipError):
-                await self._ua.transport.send(PING, remote)
+                if self.response and await self._ua._ping(self.response):
+                    self._moved.set()  # the binding names a dead connection
 
     async def _register(self, expires: int) -> Response:
         async with self._lock:
@@ -182,7 +182,8 @@ class Registration:
         return await _send_counted(self, request)
 
     def _granted(self, response: Response) -> None:
-        ours = NameAddress.parse(self._template.headers["Contact"])
+        sent = response.request or self._template
+        ours = NameAddress.parse(sent.headers["Contact"])
         self.service_route = self._ua._service_route = tuple(
             response.headers.get_all("Service-Route")
         )
@@ -199,7 +200,10 @@ class Registration:
     async def _refresh_loop(self) -> None:
         delay = refresh_delay(self.expires or self.requested)
         while True:
-            await asyncio.sleep(delay)
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(delay):
+                    await self._moved.wait()
+            self._moved.clear()
             try:
                 response = await self._register(self.requested)
                 response.raise_for_status()
@@ -218,9 +222,7 @@ class Registration:
         """Stop refreshing and remove the binding (``Expires: 0``)."""
         if self._task is None:
             return
-        # A REGISTER in flight finishes first: cut short, it could reach the
-        # registrar after the one that removes the binding.
-        async with self._lock:
+        async with self._lock:  # a REGISTER in flight could arrive after ours
             # The on_change handler may be what closes: its task ends by itself.
             refresh = None if self._changing else self._task
             tasks, self._task, self._pinger = (refresh, self._pinger), None, None
@@ -416,7 +418,7 @@ class EventPublishing:
         fields = Headers(headers)
         fields.replace("Event", subscribe.headers.get("Event", ""))
         fields.replace("Subscription-State", state)
-        fields.replace("Contact", self._contact(dialog.local.to_wire()))
+        fields.replace("Contact", self._contact(dialog))
         if body:
             fields.replace("Content-Type", content_type)
         request = dialog.create_request("NOTIFY", headers=fields, body=body)
@@ -440,9 +442,7 @@ class EventPublishing:
         """Complete the 2xx to a SUBSCRIBE and keep its dialog for NOTIFY."""
         if "Expires" not in response.headers:
             response.headers.add("Expires", request.headers.get("Expires", "3600"))
-        if "Contact" not in response.headers:
-            aor = response.to_address.uri
-            response.headers.add("Contact", self._contact(str(aor)))
+        self._add_contact(request, response)
         key = (request.call_id, request.from_address.tag)
         owned = False  # a dialog shared with a call is not ours to remove
         if key in self._notifying:  # a refresh

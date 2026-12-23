@@ -12,6 +12,7 @@
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-23 | ruff, ty, pytest in four parts (5.0.3) | pass | 880 tests; `register`, `options`, `call`, `answer` and `watch` over TLS against the Asterisk lab |
 | 2026-12-23 | ruff, ty, pytest in two halves (5.0.2) | pass | 844 tests; `call`, `answer` and `watch` against the Asterisk lab |
 | 2026-12-23 | `uv run task check` (5.0.1) | pass | ruff, ty, 824 tests |
 | 2026-12-23 | `uv run task check` (5.0.0) | pass | ruff, ty, full test suite with the CANCEL, BYE, late ACK, RSeq and `tel:` fixes |

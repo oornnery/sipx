@@ -49,12 +49,13 @@ audio and DTMF.
 ## What is in this version
 
 In: REGISTER with Digest; INVITE, ACK, BYE, CANCEL; dialogs and transactions;
-SDP offer/answer; RTP with G.711, RTCP, DTMF (RFC 4733 and INFO); UDP and TCP;
+SDP offer/answer; RTP with G.711, RTCP, DTMF (RFC 4733 and INFO); UDP, TCP and
+TLS;
 OPTIONS, MESSAGE, INFO; hold and resume; PRACK; session timers;
 SUBSCRIBE/NOTIFY, presence, BLF, PUBLISH; REFER and Replaces; identity headers;
 `rport` and keep-alive; a redacted SIP trace and a call report.
 
-Not in this version: TLS, WebSocket, ICE/STUN/TURN, SRTP, DNS NAPTR/SRV, MWI,
+Not in this version: WebSocket, ICE/STUN/TURN, SRTP, DNS NAPTR/SRV, MWI,
 GRUU and outbound, Opus, a blocking API.
 
 The RFC by RFC list is in [`.spec/rfc-compliance.md`](.spec/rfc-compliance.md).
@@ -66,6 +67,24 @@ The snippets run inside `async with AsyncUserAgent(...) as ua:`.
 ```python
 AsyncUserAgent("sip:1001@pbx.example", auth=("1001", password))
 ```
+
+### TLS
+
+```python
+AsyncUserAgent("sip:1001@pbx.example", auth=("1001", password), transport="tls")
+```
+
+The port is 5061 unless the URI has one, and `sips:` URIs work too. The server's
+certificate must be valid for the host in the URI and come from an authority
+the system trusts. For a private one, name its PEM file:
+`tls_ca="ca.crt"`. The check cannot be turned off.
+
+Calls come in over the connection to the registrar:
+`register(keepalive=25)` keeps it open and registers again if it is lost. To accept connections as
+well, give a certificate and an address:
+`tls_cert="host.crt", tls_key="host.key", local_address=("0.0.0.0", 5061)`.
+
+TLS covers the signalling. Audio is still plain RTP.
 
 ### Register
 
@@ -179,8 +198,9 @@ sipx watch 1001 1002 ...
 sipx send file.sip [--to uri] [--env NAME] [--var name=value]
 ```
 
-All but `send` take `--aor`, `--user`, `--proxy`, `--transport udp|tcp` and
-`--trace`. The password comes from `SIPX_PASSWORD`; `register`, `--user` and
+All but `send` take `--aor`, `--user`, `--proxy`, `--transport udp|tcp|tls` and
+`--trace`; `send` takes `--transport` too. [TLS](#tls) adds `--tls-ca`, and
+`--tls-cert` and `--tls-key` for all but `send`. The password comes from `SIPX_PASSWORD`; `register`, `--user` and
 `answer --aor` ask for it when that is unset.
 
 `pip install "sipx[tui]"` adds a live screen to `call`, `answer` and `watch`,
@@ -222,7 +242,7 @@ More in [`examples/`](examples/): each script says how to run it.
 | --------------------- | ---------------------------------------------------- |
 | `src/sipx/`           | the user agent: registrations, calls, subscriptions  |
 | `src/sipx/core/`      | sans-I/O protocol: messages, SDP, dialogs, auth, RTP |
-| `src/sipx/transport/` | UDP and TCP                                          |
+| `src/sipx/transport/` | UDP, TCP and TLS                                     |
 | `src/sipx/rtp.py`     | `RtpSession`                                         |
 | `src/sipx/cli/`       | the `sipx` command                                   |
 

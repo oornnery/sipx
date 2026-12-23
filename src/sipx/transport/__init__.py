@@ -1,4 +1,4 @@
-"""The I/O layer: SIP transports over asyncio (RFC 3261 §18), UDP and TCP.
+"""The I/O layer: SIP transports over asyncio (RFC 3261 §18): UDP, TCP and TLS.
 Everything here opens sockets or waits on the network; the protocol logic it
 carries lives in the sans-I/O modules (messages in :mod:`sipx.core.message`,
 framing in :mod:`sipx.core.message.framing`).
@@ -18,14 +18,16 @@ malformed request with ``400`` instead of dropping it silently.
   send. Connections the peer opens (when listening) are reused for the
   responses, as §18.2.2 asks. Streams are split into messages by
   :class:`sipx.core.message.framing.StreamFramer`, and RFC 5626 pings get a pong.
+* :class:`TLSTransport` is TCP with TLS. It checks the certificate of every
+  server it connects to against the host name it was given.
 
-:func:`create_transport` builds one from its name (``udp`` or ``tcp``).
+:func:`create_transport` builds one from its name (``udp``, ``tcp`` or ``tls``).
 
 Every connection attempt is bounded by ``connect_timeout`` and raises
 :class:`~sipx.core.errors.ConnectTimeout` when it expires; an unreachable or
 silent peer cannot hang the caller.
 
-A TCP transport keeps at most ``limits.max_stream_connections``
+A TCP or TLS transport keeps at most ``limits.max_stream_connections``
 connections and closes each one accepted past that. A connection must send
 its first message, and finish every message it starts, within
 ``limits.max_stream_message_seconds``, or it is closed; idle between
@@ -37,7 +39,7 @@ dropped, which UDP senders already tolerate by retransmitting.
 
 Import everything from ``sipx.transport``; the submodules only split the
 code: ``base`` (Packet, Transport, :func:`resolve`), ``udp`` and ``stream``
-(TCP).
+(TCP and TLS).
 
 All transports are async context managers. The constructor only takes the
 configuration; entering the block (or ``await transport.open()``) binds the
@@ -71,11 +73,14 @@ from sipx.transport.base import (
     resolve,
     route_source,
 )
-from sipx.transport.stream import TCPTransport
+from sipx.transport.stream import TCPTransport, TLSTransport
 from sipx.transport.udp import UDPTransport
 
 DEFAULT_PORT = 5060
 """Port when a URI has none (RFC 3261 §19.1.2)."""
+
+DEFAULT_TLS_PORT = 5061
+"""Port over TLS when a URI has none."""
 
 
 def create_transport(
@@ -84,30 +89,47 @@ def create_transport(
     *,
     limits: Limits = DEFAULT_LIMITS,
     connect_timeout: float = DEFAULT_CONNECT_TIMEOUT,
+    tls_ca: str | None = None,
+    tls_cert: str | None = None,
+    tls_key: str | None = None,
 ) -> Transport:
-    """The transport called ``name`` (``udp`` or ``tcp``, any case), not open yet.
+    """The transport called ``name`` (``udp``, ``tcp`` or ``tls``), not open yet.
 
-    UDP binds ``local``, or a free port on all interfaces. TCP listens on
-    ``local`` when given and otherwise only connects out. ``connect_timeout``
-    applies to TCP only.
+    UDP binds ``local``, or a free port on all interfaces. TCP and TLS listen
+    on ``local`` when given and otherwise only connect out. ``connect_timeout``
+    applies to those two, ``tls_*`` to :class:`TLSTransport`.
 
     Raises:
-        ValueError: ``name`` is neither ``udp`` nor ``tcp``.
+        ValueError: ``name`` is none of them, or ``tls_*`` without ``tls``.
+        TransportError: a TLS file could not be loaded.
     """
+    if name.lower() != "tls" and (tls_ca or tls_cert or tls_key):
+        raise ValueError("TLS files need the tls transport")
     match name.lower():
         case "udp":
             return UDPTransport(local or ("0.0.0.0", 0), limits=limits)
         case "tcp":
             return TCPTransport(local, limits=limits, connect_timeout=connect_timeout)
+        case "tls":
+            return TLSTransport(
+                local,
+                ca=tls_ca,
+                cert=tls_cert,
+                key=tls_key,
+                limits=limits,
+                connect_timeout=connect_timeout,
+            )
     raise ValueError(f"unknown transport: {name!r}")
 
 
 __all__ = [
     "DEFAULT_CONNECT_TIMEOUT",
     "DEFAULT_PORT",
+    "DEFAULT_TLS_PORT",
     "Address",
     "Packet",
     "TCPTransport",
+    "TLSTransport",
     "Transport",
     "TransportName",
     "UDPTransport",

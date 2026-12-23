@@ -406,7 +406,7 @@ class Calls:
         encoded = _encode(body)
         for attempt in range(2):
             fields = Headers(headers)
-            fields.replace("Contact", self._contact(dialog.local.to_wire()))
+            fields.replace("Contact", self._contact(dialog))
             if "Allow" not in fields:
                 fields.add("Allow", self._allow())
             if encoded and "Content-Type" not in fields:

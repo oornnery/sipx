@@ -310,6 +310,30 @@ async def test_send_prints_the_exchange(tmp_path, capsys, transport) -> None:
     assert "no value for {{host}}" in capsys.readouterr().err
 
 
+async def test_the_command_line_over_tls(tmp_path, capsys, certificates) -> None:
+    message = tmp_path / "options.sip"
+    message.write_text(
+        "OPTIONS sips:bob@localhost SIP/2.0\n"
+        "Via: SIP/2.0/{{transport}} {{local}};branch={{branch}};rport\n"
+        "From: <sip:me@{{local}}>;tag={{tag}}\nTo: <sip:bob@localhost>\n"
+        "Call-ID: {{call_id}}\nCSeq: 1 OPTIONS\nMax-Forwards: 70\n"
+        "Content-Length: {{length}}\n"
+    )
+    files = {"tls_cert": certificates.cert, "tls_key": certificates.key}
+    tls = ("--transport", "tls")
+    async with agent(transport="tls", **files) as ua:
+        uri = f"sips:bob@localhost:{ua.transport.local_address[1]}"
+        send = ("send", str(message), "--to", uri, *tls)
+        assert await run(*send, "--tls-ca", certificates.ca) == 0
+        assert await run("options", uri, *tls, "--tls-ca", certificates.ca) == 0
+        assert await run(*send) == 1
+        assert "certificate of localhost refused" in capsys.readouterr().err
+    assert await run("options", uri) == 1
+    assert "sips" in capsys.readouterr().err
+    assert await run("answer", *tls) == 1
+    assert "--tls-cert" in capsys.readouterr().err
+
+
 async def test_send_times_out(tmp_path, capsys) -> None:
     message = tmp_path / "broken.sip"
     message.write_text("OPTIONS sip:bob@h SIP/2.0\n")

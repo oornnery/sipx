@@ -17,6 +17,7 @@ from sipx.cli.text import Line, clean, clock
 from sipx.managed import refresh_delay
 from sipx.rtp import RtpSession
 
+_KEEPALIVE = 25.0  # seconds; TLS brings the calls over this connection
 _KEPT = 100  # calls in the list
 _STATES = {"ringing": "yellow", "in call": "green", "answered": "green"}
 
@@ -45,14 +46,17 @@ class AnswerJob(Job):
         self._refreshed = 0.0
 
     async def run(self, ua: AsyncUserAgent) -> int:
-        host, port = ua.transport.local_address
-        self.where = f"answering on {host}:{port}"
+        if ua.settings.listen_address is not None:
+            host, port = ua.transport.local_address
+            self.where = f"answering on {host}:{port}"
+        elif not self.args.aor:
+            raise ValueError("answer over TLS needs --aor or --tls-cert")
         ua.on_call(self._incoming)
         try:
             if not self.args.aor:
                 self.say([self.where])
                 await asyncio.Event().wait()
-            async with ua.register() as registration:
+            async with ua.register(keepalive=_KEEPALIVE) as registration:
                 self._registered(registration)
                 registration.on_change(self._registered)
                 await asyncio.Event().wait()

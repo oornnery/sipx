@@ -40,14 +40,24 @@ sent, 1xx and final, each once."""
 type EventHooks = Mapping[HookEvent, list[Hook]]
 
 
+class TLSFiles(TypedDict):
+    """Paths of PEM files; see :class:`Settings`."""
+
+    tls_ca: str | None
+    tls_cert: str | None
+    tls_key: str | None
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Settings:
     """Defaults for an :class:`AsyncUserAgent`.
 
     Attributes:
-        transport: ``"udp"`` or ``"tcp"``.
+        transport: ``"udp"``, ``"tcp"`` or ``"tls"``. ``sips:`` URIs need TLS.
         local_address: UDP bind address, or TCP listen address. Port 0
-            picks a free port. For TCP ``None`` means "do not listen".
+            picks a free port. For TCP ``None`` means "do not listen". TLS
+            listens only with ``tls_cert``; without it calls come in over
+            the connection to the registrar.
         public_address: host and port to advertise in Via and Contact.
             ``None`` uses the local address, then what the first response's
             Via ``received``/``rport`` reports (RFC 3581).
@@ -64,7 +74,15 @@ class Settings:
             T1); this can only shorten it.
         invite_timeout: seconds an INVITE may ring before it is cancelled
             (RFC 3261 Timer C).
-        connect_timeout: seconds to open a TCP connection.
+        connect_timeout: seconds to open a TCP or TLS connection.
+        tls_ca: PEM file of the certificate authorities to trust, instead of
+            the system's. A server's certificate must come from one of them
+            and be valid for the host of the URI; the check cannot be
+            turned off.
+        tls_cert: PEM file with this side's certificate chain, to accept
+            connections and for servers that ask for one.
+        tls_key: PEM file with its private key, not encrypted; ``None`` when
+            ``tls_cert`` holds it.
         rport: add ``rport`` to Via so responses come back through NAT.
         limits: parser bounds for everything received.
         outbound_proxy: SIP URI every request is sent to, whatever its
@@ -109,6 +127,9 @@ class Settings:
     timeout: float = 32.0
     invite_timeout: float = 180.0
     connect_timeout: float = DEFAULT_CONNECT_TIMEOUT
+    tls_ca: str | None = None
+    tls_cert: str | None = None
+    tls_key: str | None = None
     rport: bool = True
     limits: Limits = DEFAULT_LIMITS
     outbound_proxy: str | None = None
@@ -126,6 +147,29 @@ class Settings:
             raise ValueError("timers need 0 < t1 <= t2 and t4 > 0")
         if self.max_redirects < 0:
             raise ValueError("max_redirects must not be negative")
+        tls = self.transport.lower() == "tls"
+        if not tls and (self.tls_ca or self.tls_cert or self.tls_key):
+            raise ValueError("tls_ca, tls_cert and tls_key need transport='tls'")
+        if self.tls_key and not self.tls_cert:
+            raise ValueError("tls_key needs tls_cert")
+        if tls and not self.tls_cert and self.local_address and self.local_address[1]:
+            raise ValueError("listening on a TLS port needs tls_cert")
+
+    @property
+    def tls_files(self) -> TLSFiles:
+        """The ``tls_*`` settings, as keywords of ``create_transport``."""
+        return {
+            "tls_ca": self.tls_ca,
+            "tls_cert": self.tls_cert,
+            "tls_key": self.tls_key,
+        }
+
+    @property
+    def listen_address(self) -> Address | None:
+        """``local_address``, or ``None`` for TLS without a certificate."""
+        if self.transport.lower() == "tls" and not self.tls_cert:
+            return None
+        return self.local_address
 
 
 class Options(TypedDict, total=False):
@@ -140,6 +184,9 @@ class Options(TypedDict, total=False):
     timeout: float
     invite_timeout: float
     connect_timeout: float
+    tls_ca: str | None
+    tls_cert: str | None
+    tls_key: str | None
     rport: bool
     limits: Limits
     outbound_proxy: str | None

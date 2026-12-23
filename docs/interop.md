@@ -2,7 +2,7 @@
 
 Asterisk and SIPp to run the examples against. Lab use only. The containers
 use host networking, so this is for a Linux host, and Asterisk listens on
-port 5060 (UDP and TCP) on every interface.
+port 5060 (UDP and TCP) and 5061 (TLS) on every interface.
 
 | What            | Where                                                  |
 | --------------- | ------------------------------------------------------ |
@@ -73,6 +73,20 @@ uv run sipx call sip:600@127.0.0.1 --aor sip:1001@127.0.0.1 --ladder
 uv run sipx watch 1001 1002 --aor sip:1001@127.0.0.1
 SIPX_PASSWORD=<LAB_PASSWORD_1002> \
   uv run sipx answer --aor sip:1002@127.0.0.1 --port 5090
+```
+
+## TLS
+
+Asterisk makes a certificate for `localhost` each time the container is
+created. Copy it out to trust it (git ignores the copy), and use `localhost`,
+the name it is valid for:
+
+```bash
+docker compose cp asterisk:/etc/asterisk/tls/lab.crt lab.crt
+
+uv run sipx register --aor sip:1001@localhost --transport tls --tls-ca lab.crt
+uv run sipx call sips:600@localhost --aor sip:1001@localhost \
+  --transport tls --tls-ca lab.crt --ladder
 ```
 
 ## Examples without a server

@@ -129,8 +129,8 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
         settings = Settings(aor=aor, **options)
         if isinstance(auth, tuple):
             auth = AuthDigest(*auth)
-        if settings.transport.lower() not in ("udp", "tcp"):
-            raise ValueError("unknown transport: use udp or tcp")
+        if settings.transport.lower() not in ("udp", "tcp", "tls"):
+            raise ValueError("unknown transport: use udp, tcp or tls")
         unknown = set(event_hooks or ()) - set(_HOOK_EVENTS)
         if unknown:
             raise ValueError("unknown event hook")
@@ -154,6 +154,8 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
         self._pending_invites: dict[str, _Exchange[ClientTransactionMachine]] = {}
         self._handlers: dict[str, Handler] = {}
         self._learned: Address | None = None
+        self._mapped: dict[Address, Address] = {}  # the same, per TCP connection
+        self._home_host = ""
         # UAS 2xx awaiting ACK, by dialog and INVITE CSeq.
         self._acks: dict[tuple[DialogId, int], asyncio.Event] = {}
         # CSeq of the INVITE whose 2xx made the offer in _sdp, until answered.
@@ -223,9 +225,10 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
         settings = self.settings
         transport = create_transport(
             settings.transport,
-            settings.local_address,
+            settings.listen_address,
             limits=settings.limits,
             connect_timeout=settings.connect_timeout,
+            **settings.tls_files,
         )
         await transport.open()
         transport.on_unreachable = self._unreachable
@@ -339,7 +342,7 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
             for route in self._service_route:
                 fields.add("Route", route)
         if method in _CONTACT_METHODS:
-            fields.add("Contact", self._contact(aor))
+            fields.add("Contact", self._contact(aor, target.scheme == "sips"))
         if method == "REGISTER":
             fields.add("Supported", "path")
         if self.settings.user_agent:
@@ -413,17 +416,15 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
                 if canonical_name(name) not in _PER_TARGET
             )
             fields.replace("CSeq", str(CSeq(sent.cseq.number + 1, sent.method)))
+            if "Contact" in request.headers:  # the sent one names its connection
+                fields.replace("Contact", request.headers["Contact"])
             request = Request(sent.method, target, fields, sent.body)
             self._number_in_dialog(request)
         response.history = history
         return response
 
     def _number_in_dialog(self, request: Request) -> None:
-        """Give a request sent again the next CSeq of its dialog, if it has one.
-
-        The dialog counts every request sent in it (RFC 3261 §12.2.1.1), so
-        the one after this must not reuse the number.
-        """
+        """Give a request sent again the next CSeq of its dialog (§12.2.1.1)."""
         dialog_id = dialog_id_of(request, incoming=False)
         if dialog_id is None:
             return
@@ -445,7 +446,7 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
             )
         except SipError:
             return None
-        ours = self.settings.transport
+        schemes = ("sips",) if tried[0].scheme == "sips" else ("sip", "sips")
         sent = response.request
         # A proxy takes the request from here, whatever the Contact's transport.
         proxied = bool(self.settings.outbound_proxy) or (
@@ -455,10 +456,9 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
             contact
             for contact in contacts
             if not contact.wildcard
-            and contact.uri.scheme == "sip"
+            and contact.uri.scheme in schemes
             and (
-                proxied
-                or (contact.uri.get_parameter("transport") or ours).lower() == ours
+                (proxied and contact.uri.scheme == "sip") or self._carries(contact.uri)
             )
             and contact.uri not in tried
         ]
@@ -611,7 +611,7 @@ class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
             target = with_replaces(target, Replaces.for_dialog(replaces))
         fields = Headers(headers)
         fields.replace("Refer-To", NameAddress(uri=target).to_wire())
-        fields.replace("Contact", self._contact(dialog.local.to_wire()))
+        fields.replace("Contact", self._contact(dialog))
         request = dialog.create_request("REFER", headers=fields)
         transfer = Transfer(self, dialog)
         await transfer._start(request)

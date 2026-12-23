@@ -17,7 +17,7 @@ Python 3.14 and has no runtime dependency.
 | `AsyncClient`                          | `AsyncUserAgent`                                  |
 | `ClientConfig`, `Settings(...)`        | keyword arguments of `AsyncUserAgent`             |
 | `AuthDigest`, `AuthFlow`               | `auth=("user", password)` or `AuthDigest`         |
-| `transport="udp"`, `"tcp"`, `"tls"`    | `transport="udp"` or `"tcp"`                      |
+| `transport="udp"`, `"tcp"`, `"tls"`    | `transport="udp"`, `"tcp"` or `"tls"` (5.0.3)     |
 | `local_host`, `local_port`             | `local_address=(host, port)`                      |
 | `RtpAudioSession`                      | `sipx.rtp.RtpSession`                             |
 | `SipRequest`, `SipResponse`            | `Request`, `Response`                             |
@@ -48,7 +48,7 @@ In 5.0.0, `ua` is an `AsyncUserAgent` inside its `async with` block.
 
 ## Removed
 
-- TLS and `sips:` (a `TransportError`), DNS SRV.
+- DNS SRV. TLS and `sips:` came back in 5.0.3.
 - The bundled apps (CLI workspace package, FastAPI, harness, Asterisk, LLM,
   softphone, STT, TTS). The `sipx` command is now part of the package; see the
   [README](../README.md#command-line).

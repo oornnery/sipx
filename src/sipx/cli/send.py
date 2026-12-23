@@ -20,6 +20,7 @@ from sipx.cli.text import Line, clean, emit
 from sipx.core.message import new_branch, new_call_id, new_tag
 from sipx.transport import (
     DEFAULT_PORT,
+    DEFAULT_TLS_PORT,
     Address,
     Transport,
     create_transport,
@@ -106,8 +107,10 @@ async def _destination(
         uri = URI.parse(target)
     except ValueError as error:
         raise ValueError(f"no destination, use --to: {error}") from None
+    if args.transport == "tls":  # the name, which the certificate is checked for
+        return uri.host.strip("[]").lower(), uri.port or DEFAULT_TLS_PORT
     if uri.scheme == "sips":
-        raise TransportError("sips: destinations are not supported")
+        raise TransportError("sips: destinations need --transport tls")
     return await resolve(uri.host, uri.port or DEFAULT_PORT)
 
 
@@ -117,7 +120,7 @@ async def send(text: str, env: dict[str, str], args: argparse.Namespace) -> int:
     bind = None
     if args.transport == "udp":
         bind = ("::" if ":" in remote[0] else "0.0.0.0", 0)
-    async with create_transport(args.transport, bind) as transport:
+    async with create_transport(args.transport, bind, tls_ca=args.tls_ca) as transport:
         local = await _local(transport, remote)
         data = fill(text, _made(local, args.transport) | dict(env))
         emit([[(f"→ {args.transport} {remote[0]}:{remote[1]}", "muted")]])
@@ -142,7 +145,7 @@ async def _answers(
         async with asyncio.timeout_at(started + timeout):
             while True:
                 packet = await transport.receive()
-                if packet.remote[0] != remote[0]:
+                if transport.name == "udp" and packet.remote[0] != remote[0]:
                     continue
                 elapsed = (loop.time() - started) * 1000
                 emit([[], [(f"← {elapsed:.0f} ms", "muted")], *_shown(packet.data)])

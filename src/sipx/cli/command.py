@@ -84,7 +84,9 @@ def _parser() -> argparse.ArgumentParser:
     common.add_argument("--aor", help="this side's address, sip:user@domain")
     common.add_argument("--user", help="auth username (default: the --aor user)")
     common.add_argument("--proxy", help="SIP URI every request is sent to")
-    common.add_argument("--transport", choices=("udp", "tcp"), default="udp")
+    _add_transport(common)
+    common.add_argument("--tls-cert", metavar="PEM", help="this side's certificate")
+    common.add_argument("--tls-key", metavar="PEM", help="its private key")
     common.add_argument("--trace", action="store_true", help="print SIP to stderr")
 
     parser = argparse.ArgumentParser(
@@ -129,6 +131,13 @@ def _parser() -> argparse.ArgumentParser:
 _PLAY = "8 kHz 16-bit mono WAV to play once"
 
 
+def _add_transport(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--transport", choices=("udp", "tcp", "tls"), default="udp")
+    parser.add_argument(
+        "--tls-ca", metavar="PEM", help="authorities to trust, not the system's"
+    )
+
+
 def _add_call(call: argparse.ArgumentParser) -> None:
     call.set_defaults(job=CallJob)
     call.add_argument("uri")
@@ -155,7 +164,7 @@ def _add_send(added: argparse.ArgumentParser) -> None:
     added.add_argument(
         "--var", type=_variable, action="append", default=[], metavar="NAME=VALUE"
     )
-    added.add_argument("--transport", choices=("udp", "tcp"), default="udp")
+    _add_transport(added)
     added.add_argument("--timeout", type=float, default=5.0, help="seconds to wait")
 
 
@@ -192,6 +201,9 @@ async def _run(
         transport=args.transport,
         local_address=("0.0.0.0", getattr(args, "port", 0)),
         outbound_proxy=args.proxy,
+        tls_ca=args.tls_ca,
+        tls_cert=args.tls_cert,
+        tls_key=args.tls_key,
     ) as ua:
         return await (args.run(ua, args) if job is None else job.run(ua))
 

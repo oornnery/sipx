@@ -124,10 +124,7 @@ class Uas:
         exchange.rseq = rseq = (exchange.rseq or secrets.randbelow(1 << 31)) + 1
         response.headers.add("Require", OPTION_TAG)
         response.headers.add("RSeq", str(rseq))
-        if "Contact" not in response.headers:
-            response.headers.add(
-                "Contact", self._contact(response.to_address.to_wire())
-            )
+        self._add_contact(request, response)
         # The PRACK is sent inside the early dialog the 1xx creates.
         early = Dialog.from_uas(request, response)
         exchange.early[response.to_tag] = self.dialogs.setdefault(early.id, early)
@@ -204,10 +201,7 @@ class Uas:
         exchange = self._client_exchanges.get(client_key(response))
         if exchange is None:
             return  # stray or late response
-        if self._learned is None and self.settings.public_address is None:
-            via = response.via
-            if via.received and via.rport:
-                self._learned = (via.received, via.rport)
+        self._learn(response.via)
         loop = asyncio.get_running_loop()
         actions = exchange.tx.receive(response, loop.time())
         self.spawn(self._perform(exchange, actions))
@@ -665,10 +659,7 @@ class Uas:
         self: AsyncUserAgent, request: Request, response: Response
     ) -> Dialog | None:
         """Add what our 2xx to an INVITE needs; return its dialog, not stored yet."""
-        if "Contact" not in response.headers:
-            response.headers.add(
-                "Contact", self._contact(response.to_address.to_wire())
-            )
+        self._add_contact(request, response)
         dialog_id = dialog_id_of(response, incoming=False)
         dialog = self.dialogs.get(dialog_id) if dialog_id else None
         if dialog is None:  # else a new one would reset the CSeqs

@@ -5,13 +5,13 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Pending
 
-- [ ] TLS: `transport="tls"`, certificate check, own CA
 - [ ] a skill that teaches the library (`skills/sipx`)
 - [ ] `sipx run`: a test plan in a file
 - [ ] `sipx bench`: requests, scripts and templates in a full-screen editor
 
 ## Done
 
+- [x] TLS: `transport="tls"`, `sips:`, certificate check, own CA (5.0.3)
 - [x] the command line: live call, ladder, `answer`, `watch`, `send`, `--json`
   (5.0.2)
 - [x] a `tel:` target with a `sips:` address in `aor` is refused (5.0.1)

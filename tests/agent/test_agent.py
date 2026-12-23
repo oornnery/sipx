@@ -75,9 +75,9 @@ async def test_tcp_client_that_does_not_listen() -> None:
 
         response = await ua.request("REGISTER", target(server))
     assert response.status_code == 200
-    # No listening port to advertise: the Contact carries none.
+    # Not listening, it is reached over the connection the request came on.
     contact = NameAddress.parse(seen[0].headers["Contact"]).uri
-    assert contact is not None and contact.port is None
+    assert contact is not None and contact.port == seen[0].via.port
 
 
 async def test_unknown_method_is_501_and_handler_runs() -> None:

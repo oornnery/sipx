@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## 5.0.3 - 2026-12-23
+
+### Added
+
+- `transport="tls"`, on port 5061 by default, and `sips:` URIs over it. The
+  server's certificate is always checked against the host in the URI. `tls_ca`
+  trusts a private authority; `tls_cert` and `tls_key` accept connections.
+- `--transport tls`, `--tls-ca`, `--tls-cert` and `--tls-key` on the command
+  line.
+
+### Changed
+
+- Over TCP without a listening port, the Contact names the connection each
+  message goes over. Before, the first request had no port, and later ones kept
+  the address of the first connection after a reconnection or with another
+  server.
+- `register(keepalive=...)` registers again when the TCP connection was lost and
+  had to be opened again, so calls keep coming in.
+
+### Fixed
+
+- Closing an agent does not wait for a client that connected and went silent.
+
 ## 5.0.2 - 2026-12-23
 
 ### Added
