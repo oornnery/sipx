@@ -248,7 +248,18 @@ def test_auth_flow_gives_up_after_max_attempts() -> None:
     next(flow)
     retry = flow.send(challenge_response(request, 401, 'Digest realm="r", nonce="1"'))
     with pytest.raises(StopIteration):
-        flow.send(challenge_response(retry, 401, 'Digest realm="r", nonce="2"'))
+        flow.send(challenge_response(retry, 401, 'Digest realm="s", nonce="2"'))
+
+
+def test_auth_flow_does_not_answer_a_rejected_password_again() -> None:
+    request = make_request()
+    flow = AuthDigest("alice", "wrong", max_attempts=5).auth_flow(request)
+    next(flow)
+    proxy = flow.send(challenge_response(request, 407, 'Digest realm="r", nonce="1"'))
+    retry = flow.send(challenge_response(proxy, 401, 'Digest realm="r", nonce="2"'))
+    assert "Authorization" in retry.headers  # 407 then 401 is not a rejection
+    with pytest.raises(StopIteration):
+        flow.send(challenge_response(retry, 401, 'Digest realm="r", nonce="3"'))
 
 
 def test_auth_flow_stale_gets_extra_retry_and_nc_counts() -> None:

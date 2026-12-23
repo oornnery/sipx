@@ -332,6 +332,7 @@ class AuthDigest:
         response = yield request
         attempts = 0
         stale_retry_used = False
+        answered: set[tuple[int, str]] = set()  # (status, realm)
         while response.status_code in (401, 407):
             header = (
                 "WWW-Authenticate"
@@ -339,6 +340,12 @@ class AuthDigest:
                 else ("Proxy-Authenticate")
             )
             challenge = select_challenge(response.headers.get_all(header))
+            # Asked again with a good nonce: the password is wrong, and a
+            # second try counts towards an account lockout (RFC 3261 §22.1).
+            asked = (response.status_code, challenge.realm)
+            if asked in answered and not challenge.stale:
+                return
+            answered.add(asked)
             stale = challenge.stale and not stale_retry_used
             if attempts >= self.max_attempts and not stale:
                 return
