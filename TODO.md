@@ -5,10 +5,11 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Pending
 
-- [ ] #22 release 5.0.0: PR `dev` to `master`, tag `v5.0.0`, PyPI
+Nothing.
 
 ## Done
 
+- [x] #22 release 5.0.0: PR `dev` to `master`, tag `v5.0.0`, PyPI
 - [x] CANCEL and BYE while a hook runs, RTP and DTMF restarts slightly behind,
   `tel:` targets
 - [x] #43 a TCP peer that does not read freezes or blocks the agent
