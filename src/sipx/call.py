@@ -312,10 +312,18 @@ class Call:
             sources.append(media())
         digits = [asyncio.ensure_future(source) for source in sources]
         ended = asyncio.ensure_future(self._ended.wait())
+        waiting: set[asyncio.Future[Any]] = {*digits, ended}
         try:
-            await asyncio.wait(
-                (*digits, ended), timeout=timeout, return_when=asyncio.FIRST_COMPLETED
-            )
+            async with asyncio.timeout(timeout):
+                while True:
+                    done, waiting = await asyncio.wait(
+                        waiting, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    # A media session that closed fails; INFO may still come.
+                    if any(not t.cancelled() and t.exception() is None for t in done):
+                        break
+        except TimeoutError:
+            pass  # reported below, unless a digit came at the last moment
         finally:
             for task in (*digits, ended):
                 task.cancel()
