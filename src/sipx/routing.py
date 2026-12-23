@@ -116,7 +116,7 @@ class Routing:
         """Our Contact, for the REGISTER binding and for dialogs."""
         if self.settings.contact_uri:
             return NameAddress.parse(self.settings.contact_uri).to_wire()
-        user = NameAddress.parse(aor).uri
+        user = NameAddress.parse(aor, tel_domain="invalid").uri  # only its user
         host, port = self._public_address()
         parameters: list[tuple[str, str | None]] = (
             []

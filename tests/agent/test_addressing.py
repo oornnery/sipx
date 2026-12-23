@@ -4,6 +4,7 @@ import asyncio
 import socket
 
 from sipx import AsyncUserAgent, Response, new_tag
+from sipx.core.message import Request, parse_message
 
 LOCAL = ("127.0.0.1", 0)
 
@@ -51,6 +52,48 @@ async def test_tcp_contact_keeps_the_listening_port() -> None:
         await client.options(f"sip:{host}:{port};transport=tcp")
         listening = client.transport.local_address[1]
         assert f"@127.0.0.1:{listening};" in client._contact("<sip:alice@x>")
+
+
+class Peer(asyncio.DatagramProtocol):
+    def __init__(self) -> None:
+        self.received: asyncio.Queue[Request | Response] = asyncio.Queue()
+
+    def datagram_received(self, data: bytes, addr: tuple) -> None:
+        self.received.put_nowait(parse_message(data))
+
+
+async def test_a_call_from_a_tel_address_is_answered_and_ended_with_it() -> None:
+    loop = asyncio.get_running_loop()
+    async with AsyncUserAgent(local_address=LOCAL) as server:
+
+        @server.on_call
+        async def incoming(call) -> None:
+            await (await call.answer()).bye()
+
+        transport, peer = await loop.create_datagram_endpoint(Peer, local_addr=LOCAL)
+        here = f"127.0.0.1:{transport.get_extra_info('sockname')[1]}"
+
+        def request(method: str, to: str) -> bytes:
+            return (
+                f"{method} sip:bob@127.0.0.1 SIP/2.0\r\n"
+                f"Via: SIP/2.0/UDP {here};branch=z9hG4bK{method}\r\n"
+                f"From: <tel:+15551234> ;tag=1\r\nTo: {to}\r\nCall-ID: c\r\n"
+                f"CSeq: 1 {method}\r\nMax-Forwards: 70\r\n"
+                f"Contact: <sip:a@{here}>\r\nContent-Length: 0\r\n\r\n"
+            ).encode()
+
+        address = server.transport.local_address
+        transport.sendto(request("INVITE", "<tel:+5511>"), address)
+        async with asyncio.timeout(5):
+            while not isinstance(message := await peer.received.get(), Request):
+                if message.status_code == 200:
+                    transport.sendto(request("ACK", message.headers["To"]), address)
+        transport.sendto(Response.for_request(message, 200).to_bytes(), address)
+        transport.close()
+
+    assert message.method == "BYE"
+    assert message.headers["To"] == "<tel:+15551234>;tag=1"
+    assert message.headers["From"].startswith("<tel:+5511>;tag=")
 
 
 async def test_udp_resolves_for_the_family_of_its_socket(monkeypatch) -> None:

@@ -81,8 +81,11 @@ class ParseIssue:
 
 
 def _address(value: str, name: str) -> NameAddress:
-    """From or To, which always carry a URI (only a Contact can be ``*``)."""
-    address = NameAddress.parse(value)
+    """From or To, which always carry a URI (only a Contact can be ``*``).
+
+    Either may be ``tel:``; ``uri`` then reads it at the domain ``invalid``.
+    """
+    address = NameAddress.parse(value, tel_domain="invalid")
     if address.wildcard:
         raise ParseError(f"{name} cannot be '*'", category="header")
     return address
