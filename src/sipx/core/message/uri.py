@@ -536,6 +536,9 @@ _LOCAL_PHONE_DIGITS = frozenset(digits + "abcdefABCDEF")
 _VISUAL_SEPARATORS = frozenset("-.()")
 _STRIP_SEPARATORS = {ord(separator): None for separator in _VISUAL_SEPARATORS}
 
+TEL_DOMAIN = "invalid"
+"""Domain of the SIP URI a ``tel:`` From or To is read as: it has none."""
+
 # URI parameters that describe SIP routing and have no meaning in a tel: URI.
 _SIP_ONLY_PARAMETERS = frozenset({"user", "transport", "maddr", "ttl", "lr", "method"})
 

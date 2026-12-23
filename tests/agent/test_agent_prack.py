@@ -117,14 +117,13 @@ async def test_a_cancel_after_a_reliable_provisional_drops_the_early_dialog() ->
         host, port = server.transport.local_address
         call = asyncio.create_task(ua._invite(f"sip:bob@{host}:{port}"))
         await ringing.wait()
-        assert server.dialogs and server._uas_rseq
+        assert server.dialogs and server._ringing
         call.cancel()
         for _ in range(100):
             if not server.dialogs:
                 break
             await asyncio.sleep(0.01)
         assert not server.dialogs
-        assert not server._uas_rseq
 
 
 @pytest.mark.parametrize("require", [False, True])

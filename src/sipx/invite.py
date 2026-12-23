@@ -260,7 +260,7 @@ class Calls:
         encoded = _encode(body)
         if encoded:
             headers.add("Content-Type", _SDP)
-            self._sdp[dialog.id] = encoded
+            self._set_sdp(dialog.id, encoded)
         request = dialog.create_request("ACK", headers=headers, body=encoded)
         # A late 2xx may answer an older INVITE than the dialog's last one.
         request.headers.replace("CSeq", str(CSeq(response.cseq.number, "ACK")))
@@ -449,7 +449,7 @@ class Calls:
         if response.is_success:
             self._timer_from_response(dialog, response)
         if response.is_success and encoded and _is_sdp(response.request or request):
-            self._sdp[dialog.id] = encoded
+            self._set_sdp(dialog.id, encoded)
             call = self._calls.get(dialog.id)
             if call is not None and _is_sdp(response):
                 call._renegotiate(encoded, response.body, local_is_offerer=True)
@@ -751,6 +751,7 @@ class Calls:
         dialog.terminate()
         self.dialogs.pop(dialog.id, None)
         self._sdp.pop(dialog.id, None)
+        self._offered.pop(dialog.id, None)
         self._stop_timer(dialog.id)
         for (dialog_id, _), acked in self._acks.items():
             if dialog_id == dialog.id:  # no ACK is waited for any more

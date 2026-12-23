@@ -11,7 +11,7 @@ the part named, not the whole RFC.
 | 3262       | reliable provisionals, PRACK                                        | `core/ext/prack.py`, `invite.py`, `uas.py`     |
 | 3264, 6337 | SDP offer/answer, hold and resume                                   | `core/sdp/`, `call.py`                         |
 | 8866       | SDP                                                                 | `core/sdp/`                                    |
-| 3311       | UPDATE                                                              | `call.py`, `uas.py`                            |
+| 3311       | UPDATE                                                              | `call.py`, `offers.py`                         |
 | 3326       | Reason header in the call report                                    | `core/report.py`, `invite.py`                  |
 | 3428       | MESSAGE                                                             | `agent.py`                                     |
 | 3515       | REFER and its NOTIFYs                                               | `call.py`, `managed.py`, `uas.py`              |
@@ -22,7 +22,7 @@ the part named, not the whole RFC.
 | 3903       | PUBLISH                                                             | `core/ext/publication.py`, `managed.py`        |
 | 3323, 3325, 7044, 5806 | identity, privacy, History-Info, Diversion              | `core/ext/identity.py`                         |
 | 3863       | PIDF                                                                | `core/ext/presence.py`                         |
-| 3966       | `tel:` URIs                                                         | `core/message/uri.py`                          |
+| 3966       | `tel:` URIs                                                         | `core/message/uri.py`, `routing.py`            |
 | 4028       | session timers                                                      | `core/ext/timer.py`, `invite.py`, `uas.py`     |
 | 4235       | dialog-info (BLF)                                                   | `core/ext/dialoginfo.py`                       |
 | 4733       | telephone-event DTMF                                                | `core/dtmf.py`, `rtp.py`                       |

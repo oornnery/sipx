@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import contextlib
 import socket
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from sipx.core.errors import TransportError
 from sipx.core.message import Request, new_branch
 from sipx.core.message.headers import Headers, Via
-from sipx.core.message.uri import URI, NameAddress
+from sipx.core.message.uri import TEL_DOMAIN, URI, NameAddress, TelURI, tel_to_sip
 from sipx.transport import DEFAULT_PORT, Address, TCPTransport, resolve, route_source
 from sipx.transport.base import resolve_all
 
@@ -30,6 +31,22 @@ if TYPE_CHECKING:
 
 class Routing:
     """Addressing and destination methods of :class:`~sipx.AsyncUserAgent`."""
+
+    def _target(self: AsyncUserAgent, uri: str | URI) -> URI:
+        """``uri`` as a SIP URI, a ``tel:`` number at a domain that routes it."""
+        if isinstance(uri, URI):
+            target = uri
+        elif uri[:4].lower() == "tel:":
+            target = tel_to_sip(TelURI.parse(uri), TEL_DOMAIN)
+        else:
+            target = URI.parse(uri)
+        if target.host != TEL_DOMAIN:
+            return target
+        home = self.settings.aor or self.settings.outbound_proxy
+        if home is None:
+            raise ValueError("a tel: number needs settings.aor or outbound_proxy")
+        domain = NameAddress.parse(home).uri
+        return replace(target, host=domain.host, port=domain.port)
 
     async def _with_via(
         self: AsyncUserAgent, request: Request, remote: Address
@@ -116,7 +133,7 @@ class Routing:
         """Our Contact, for the REGISTER binding and for dialogs."""
         if self.settings.contact_uri:
             return NameAddress.parse(self.settings.contact_uri).to_wire()
-        user = NameAddress.parse(aor, tel_domain="invalid").uri  # only its user
+        user = NameAddress.parse(aor, tel_domain=TEL_DOMAIN).uri  # only its user
         host, port = self._public_address()
         parameters: list[tuple[str, str | None]] = (
             []

@@ -195,3 +195,23 @@ def test_jitter_survives_a_timestamp_wrap() -> None:
     for i in range(200):
         hostile.update(packet(i, 0 if i % 2 else 0xFFFF_FFFF), i * 0.02)
     assert hostile.jitter < 2**31
+
+
+@pytest.mark.parametrize("behind", [6, 20, 50])
+def test_jitter_buffer_follows_a_restart_slightly_behind(behind: int) -> None:
+    buffer = JitterBuffer(depth=1)
+    play(buffer, list(range(100, 160)))
+
+    later = list(range(160 - behind, 260 - behind))
+
+    assert play(buffer, later) == later[4:]  # 80 ms lost, not ``behind`` packets
+
+
+def test_jitter_buffer_does_not_restart_on_late_packets_among_others() -> None:
+    buffer = JitterBuffer(depth=1)
+    play(buffer, list(range(10)))
+
+    arrivals = [n for new in range(20, 30) for n in (new, new - 10)]
+
+    assert play(buffer, arrivals) == list(range(20, 30))
+    assert play(buffer, [15, 15, 15, 15, 15, 15]) == []  # a duplicate is no stream

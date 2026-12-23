@@ -38,6 +38,23 @@ The changes below are relative to 4.0.0.
 
 ### By development version
 
+- `5.0.0`: what crosses, and what restarts.
+  - A CANCEL or BYE that arrives while a hook or handler runs gets its answer
+    at once: the INVITE ends with `487`, the call handler is told, a cancelled
+    re-INVITE leaves the media where it was. A BYE on a call still ringing ends
+    it.
+  - A reliable provisional ends as soon as its INVITE does; a second copy of an
+    INVITE no longer drops the early dialog of the first; a late ACK does not
+    undo a newer offer.
+  - Reliable provisionals number their RSeq per INVITE, not per Call-ID.
+  - The To of a new request keeps the parameters of the target URI, such as
+    the `phone-context` of a `tel:` number.
+  - Audio and DTMF go on when the peer restarts its RTP numbering or clock
+    slightly behind.
+  - A `tel:` number can be a target, and a `tel:` caller can be answered with
+    `message()`: it goes to the domain of `aor`, or to `outbound_proxy`.
+  - A silent notifier ends a subscription at its expiry; an `on_change` handler
+    that raises `CancelledError` no longer stops the refreshes.
 - `5.0.0`: fixes of issues 30 to 49.
   - Calls: `call()` that raises ends its INVITE; a 200 that was not sent
     creates no call; a re-INVITE or BYE that crosses the ACK, a CANCEL or

@@ -178,8 +178,9 @@ async def test_on_change_can_close_the_registration(monkeypatch, in_a_task) -> N
     assert seen == ["60", "60", "0"]  # nothing after the Expires: 0
 
 
+@pytest.mark.parametrize("error", [KeyError, asyncio.CancelledError])
 async def test_an_on_change_that_raises_does_not_stop_the_refreshes(
-    monkeypatch, caplog
+    monkeypatch, caplog, error
 ) -> None:
     monkeypatch.setattr("sipx.managed.refresh_delay", lambda expires: 0.02)
     seen: list[str] = []
@@ -197,7 +198,7 @@ async def test_an_on_change_that_raises_does_not_stop_the_refreshes(
 
         @registration.on_change
         def changed(reg) -> None:
-            raise KeyError("a bug in the application")
+            raise error("a bug in the application")
 
         async with asyncio.timeout(2):
             while len(seen) < 4:  # noqa: ASYNC110 - waiting on the refresh task
@@ -380,6 +381,27 @@ async def test_a_refresh_that_keeps_failing_ends_at_the_expiry(monkeypatch) -> N
 
 async def test_a_481_to_a_refresh_ends_the_subscription(monkeypatch) -> None:
     assert await subscribed_statuses(monkeypatch, [200, 481]) == (2, "rejected")
+
+
+async def test_a_silent_notifier_ends_the_subscription_at_the_expiry(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr("sipx.managed.refresh_delay", lambda expires: 0.8)
+    async with (
+        AsyncUserAgent(**settings()) as server,
+        AsyncUserAgent(**settings()) as ua,
+    ):
+
+        @server.on("SUBSCRIBE")
+        async def on_subscribe(request: Request) -> Response:
+            if request.to_tag:  # a refresh: no answer
+                await asyncio.sleep(10)
+            headers = [contact(server), ("Expires", "1")]
+            return Response.for_request(request, 200, to_tag=new_tag(), headers=headers)
+
+        subscription = await ua.subscribe(address(server), "presence", expires=1)
+        assert await subscription.receive(timeout=1.5) is None
+        assert subscription.state.reason == "timeout"
 
 
 async def test_refer_reports_progress() -> None:

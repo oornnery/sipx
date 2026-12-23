@@ -5,10 +5,8 @@ go to the handler registered for their method, or get the built-in
 answer (OPTIONS 200, BYE/CANCEL/ACK/PRACK for known dialogs, 420, 482,
 491, 501). A request that does not parse gets 400, or 513 when too large,
 whenever it has a Via to answer through
-(:func:`~sipx.core.message.bad_request`). In-dialog INVITE and UPDATE offers
-are answered by :meth:`~sipx.Call.on_offer`, by the ``"INVITE"``/``"UPDATE"``
-handler for a dialog without a :class:`~sipx.Call`, or from this side's last
-SDP. :meth:`~sipx.AsyncUserAgent.provisional` sends 1xx responses, reliably
+(:func:`~sipx.core.message.bad_request`). Offers inside a dialog are answered
+in :mod:`sipx.offers`. :meth:`~sipx.AsyncUserAgent.provisional` sends 1xx responses, reliably
 with 100rel.
 
 RFCs observed:
@@ -25,7 +23,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import random
 import secrets
 from typing import TYPE_CHECKING
 
@@ -52,13 +49,11 @@ from sipx.core.message import (
 )
 from sipx.core.message.headers import Via
 from sipx.core.message.uri import NameAddress
-from sipx.core.sdp import answer_update, parse_sdp
 from sipx.core.transaction import ServerTransactionMachine, client_key, server_key
 from sipx.helpers import (
-    _SDP,
-    _encode,
     _Exchange,
     _is_sdp,
+    _reply,
     _reply_address,
     _with_received,
 )
@@ -68,7 +63,6 @@ from sipx.transport import Address, Packet
 if TYPE_CHECKING:
     from sipx.agent import AsyncUserAgent
     from sipx.call import Call, ReferHandler
-    from sipx.settings import OfferHandler, Reply
 
 
 # Methods answered without a handler; INVITE and UPDATE only inside a dialog.
@@ -77,28 +71,6 @@ _BUILTIN_METHODS = frozenset(
 )
 _BUSY_RETRY_AFTER = "5"  # seconds, on the 503 of an agent at its limit
 _LOGGER = logging.getLogger("sipx")
-
-
-def _reply(request: Request, value: Reply, to_tag: str | None) -> Response:
-    """Turn what a handler returned into a :class:`Response`.
-
-    ``to_tag`` goes on the To header unless the handler set one already
-    (RFC 3261 §8.2.6.2).
-    """
-    match value:
-        case Response():
-            response = value
-            if to_tag is not None and response.to_address.tag is None:
-                to = response.headers.first("To")
-                response.headers.replace("To", f"{to};tag={to_tag}")
-            return response
-        case None:
-            return Response.for_request(request, 200, to_tag=to_tag)
-        case int():
-            return Response.for_request(request, value, to_tag=to_tag)
-        case (int() as status, str() as reason):
-            return Response.for_request(request, status, reason, to_tag=to_tag)
-    raise TypeError(f"a handler returned {type(value).__name__}")
 
 
 class Uas:
@@ -145,10 +117,11 @@ class Uas:
         if not (required or offered):
             response = _with_received(response, request, exchange.source)
             await self._emit("outgoing_response", response)
-            await self._perform(exchange, exchange.tx.respond(response, loop.time()))
+            actions = exchange.tx.respond(response, loop.time())
+            self._rings(exchange, response)
+            await self._perform(exchange, actions)
             return None
-        rseq = self._uas_rseq.get(request.call_id) or secrets.randbelow(1 << 31)
-        rseq = self._uas_rseq[request.call_id] = rseq + 1
+        exchange.rseq = rseq = (exchange.rseq or secrets.randbelow(1 << 31)) + 1
         response.headers.add("Require", OPTION_TAG)
         response.headers.add("RSeq", str(rseq))
         if "Contact" not in response.headers:
@@ -157,12 +130,14 @@ class Uas:
             )
         # The PRACK is sent inside the early dialog the 1xx creates.
         early = Dialog.from_uas(request, response)
-        self.dialogs.setdefault(early.id, early)
+        exchange.early[response.to_tag] = self.dialogs.setdefault(early.id, early)
         response = _with_received(response, request, exchange.source)
         key = (request.call_id, rseq, request.cseq.number)
         await self._emit("outgoing_response", response)
         actions = exchange.tx.respond(response, loop.time())
+        self._rings(exchange, response)
         acked = self._unacked[key] = loop.create_future()
+        exchange.unacked.add(acked)
         await self._perform(exchange, actions)
         interval = self.settings.t1
         try:
@@ -174,12 +149,22 @@ class Uas:
                         interval *= 2
                     if exchange.tx.state == "proceeding":
                         await self.transport.send(response.to_bytes(), exchange.remote)
-                    elif exchange.tx.state != "accepted":  # a 2xx still gets a PRACK
-                        raise TransactionError("the INVITE ended before the PRACK")
         except TimeoutError:
             raise SipTimeoutError("no PRACK for the provisional") from None
         finally:
             self._unacked.pop(key, None)
+            exchange.unacked.discard(acked)
+
+    def _rings(
+        self: AsyncUserAgent,
+        exchange: _Exchange[ServerTransactionMachine],
+        response: Response,
+    ) -> None:
+        """Let a BYE to the early dialog of this 1xx find its INVITE (§15)."""
+        dialog_id = dialog_id_of(response, incoming=False)
+        if dialog_id is not None and exchange.tx.request.to_tag is None:
+            self._ringing[dialog_id] = exchange
+            exchange.ringing.add(dialog_id)
 
     # -- receiving -------------------------------------------------------
 
@@ -287,6 +272,9 @@ class Uas:
             self._server_exchanges.pop(key, None)
             if merge is not None and self._merges.get(merge) == key:
                 del self._merges[merge]
+            for dialog_id in exchange.ringing:
+                if self._ringing.get(dialog_id) is exchange:
+                    del self._ringing[dialog_id]
 
         # Started first: whatever happens below, the transaction ends.
         timers = self.spawn(self._run_timers(exchange, forget))
@@ -298,14 +286,19 @@ class Uas:
             # CSeq but not the branch. Only the first copy is answered.
             merge = (request.from_address.tag, request.call_id, str(request.cseq))
             merged = request.to_address.tag is None and merge in self._merges
-            if request.to_address.tag is None and not merged:
+            live = key in self._server_exchanges  # else nothing would forget it
+            if request.to_address.tag is None and not merged and live:
                 self._merges[merge] = key
             if request.method == "INVITE":
                 trying = Response.for_request(request, 100)
                 trying = _with_received(trying, request, exchange.source)
-                await self._emit("outgoing_response", trying)
-                await self._perform(exchange, tx.respond(trying, loop.time()))
-            if merged:
+                if tx.state == "proceeding":
+                    await self._emit("outgoing_response", trying)
+                if tx.state == "proceeding":
+                    await self._perform(exchange, tx.respond(trying, loop.time()))
+            if request.method == "INVITE" and tx.state != "proceeding":
+                response = Response.for_request(request, 487)  # the CANCEL sent it
+            elif merged:
                 response = Response.for_request(request, 482, to_tag=new_tag())
             else:
                 response = await self._answer(request)
@@ -369,19 +362,25 @@ class Uas:
             if dialog is not None:
                 self._accept_invite(request, response, exchange, dialog)
             elif invite:
-                self._drop_early(request.call_id)
+                self._drop_early(exchange)
             await self._perform(exchange, actions)
             sent = response
         if error is not None:
             raise error
         return sent
 
-    def _drop_early(self: AsyncUserAgent, call_id: str) -> None:
-        """Forget the early dialogs a declined INVITE's reliable 1xx made."""
-        self._uas_rseq.pop(call_id, None)
-        for dialog_id in [d for d in self.dialogs if d.call_id == call_id]:
-            if self.dialogs[dialog_id].state == "early":
-                del self.dialogs[dialog_id]
+    def _drop_early(
+        self: AsyncUserAgent, exchange: _Exchange[ServerTransactionMachine]
+    ) -> None:
+        """Forget what the reliable 1xx of a declined INVITE made."""
+        for dialog in exchange.early.values():
+            if dialog.state == "early":
+                self.dialogs.pop(dialog.id, None)
+        for acked in exchange.unacked:
+            if not acked.done():
+                acked.set_exception(
+                    TransactionError("the INVITE ended before the PRACK")
+                )
 
     async def _on_ack(self: AsyncUserAgent, request: Request) -> None:
         try:
@@ -418,10 +417,13 @@ class Uas:
             if late is not None and not late.done():
                 late.set_result(request.body if _is_sdp(request) else b"")
             call = self._calls.get(dialog.id)
-            ours = self._sdp.get(dialog.id)
-            if late is None and event and call and ours and _is_sdp(request):
-                # Our 2xx to a re-INVITE without SDP made the offer.
-                call._renegotiate(ours, request.body, local_is_offerer=True)
+            # Our 2xx to a re-INVITE without SDP made the offer, and nothing
+            # newer was agreed before this ACK.
+            if self._offered.get(dialog.id) == request.cseq.number:
+                del self._offered[dialog.id]
+                if late is None and call and _is_sdp(request):
+                    offer = self._sdp[dialog.id]
+                    call._renegotiate(offer, request.body, local_is_offerer=True)
 
     async def _answer(self: AsyncUserAgent, request: Request) -> Response:
         """Run the handler for ``request`` or the built-in default."""
@@ -430,7 +432,9 @@ class Uas:
         dialog = self.dialogs.get(dialog_id) if dialog_id else None
         if dialog is None and method == "NOTIFY":
             dialog = self._notify_dialog(request)
-        if dialog_id is not None and dialog is None and method != "CANCEL":
+        ringing = self._pending(dialog_id) if method == "BYE" else None
+        known = dialog is not None or ringing is not None or method == "CANCEL"
+        if dialog_id is not None and not known:
             return Response.for_request(request, 481)
         if dialog is not None and not dialog.receive_request(request):
             return Response.for_request(request, 500)
@@ -456,7 +460,7 @@ class Uas:
             and tag.lower() not in self._supported(timer=True)
         ]
         if unsupported:
-            to_tag = None if dialog else new_tag()
+            to_tag = None if dialog or ringing else new_tag()
             return Response.for_request(
                 request,
                 420,
@@ -467,8 +471,8 @@ class Uas:
             refused = self._match_replaces(request)
             if refused is not None:
                 return refused
-        if method == "BYE" and dialog is not None and "BYE" not in self._handlers:
-            self._end_dialog(dialog, "remote", request.headers.get("Reason", "BYE"))
+        if method == "BYE" and (dialog or ringing) and "BYE" not in self._handlers:
+            self._bye_received(request)
             return Response.for_request(request, 200)
         too_small = self._interval_too_small(request)
         if too_small is not None:
@@ -493,16 +497,15 @@ class Uas:
             call = self._calls.get(dialog.id)
             if call is not None and call._on_refer is not None:
                 return self._refer_received(request, call, call._on_refer)
-        to_tag = None if dialog else new_tag()
+        to_tag = None if dialog or ringing else new_tag()
         handler = self._handlers.get(method)
         if handler is not None:
             try:
                 response = _reply(request, await handler(request), to_tag)
             except SipError, ValueError, TypeError:
                 return Response.for_request(request, 500, to_tag=to_tag)
-            if method == "BYE" and dialog is not None and response.is_success:
-                why = request.headers.get("Reason", "BYE")
-                self._end_dialog(dialog, "remote", why)  # wakes wait() (§15.1.2)
+            if method == "BYE" and response.is_success:
+                self._bye_received(request)
             if method == "SUBSCRIBE" and response.is_success:
                 self._accept_subscription(request, response, dialog)
             return response
@@ -513,6 +516,29 @@ class Uas:
         if method == "REFER":  # understood, but no Call.on_refer to follow it
             return Response.for_request(request, 603, to_tag=to_tag)
         return Response.for_request(request, 501, to_tag=to_tag)
+
+    def _pending(
+        self: AsyncUserAgent, dialog_id: DialogId | None
+    ) -> _Exchange[ServerTransactionMachine] | None:
+        """The unanswered INVITE whose 1xx made the dialog ``dialog_id`` (§15)."""
+        exchange = self._ringing.get(dialog_id) if dialog_id else None
+        if exchange is None or exchange.tx.state != "proceeding":
+            return None
+        return exchange
+
+    def _bye_received(self: AsyncUserAgent, bye: Request) -> None:
+        """End the dialog, and its INVITE when that is still pending (§15.1.2).
+
+        Both are looked up now: a handler may have taken its time.
+        """
+        why = bye.headers.get("Reason", "BYE")
+        dialog_id = dialog_id_of(bye, incoming=True)
+        dialog = self.dialogs.get(dialog_id) if dialog_id else None
+        if dialog is not None:
+            self._end_dialog(dialog, "remote", why)  # wakes wait()
+        ringing = self._pending(dialog_id)
+        if ringing is not None:
+            self._end_invite(ringing, bye.to_address.tag, why)
 
     def _refer_received(
         self: AsyncUserAgent, request: Request, call: Call, handler: ReferHandler
@@ -543,115 +569,6 @@ class Uas:
             return None
         call._digits.put_nowait(digit)
         return Response.for_request(request, 200)
-
-    async def _answer_offer(
-        self: AsyncUserAgent, request: Request, dialog: Dialog
-    ) -> Response:
-        """Answer a re-INVITE or UPDATE inside ``dialog``."""
-        if dialog.id in self._offering:
-            return Response.for_request(request, 491)  # glare (RFC 3261 §14.2)
-        if dialog.id in self._answering:  # §14.2, and RFC 3311 §5.2 for UPDATE
-            return Response.for_request(
-                request, 500, headers=[("Retry-After", str(random.randint(0, 10)))]
-            )
-        self._answering.add(dialog.id)
-        try:
-            call = self._calls.get(dialog.id)
-            handler = self._handlers.get(request.method)
-            if request.method == "INVITE" and self._app_invite:
-                handler = None  # on_call's slot; its calls use on_offer
-            if call is not None and call._on_offer is not None:
-                response = await self._call_answer(request, call, call._on_offer)
-            elif handler is not None:
-                try:
-                    response = _reply(request, await handler(request), None)
-                except SipError, ValueError, TypeError:
-                    return Response.for_request(request, 500)
-            else:
-                response = self._default_answer(request, dialog)
-        finally:
-            self._answering.discard(dialog.id)
-        if dialog.state == "terminated":  # a BYE came meanwhile (§15.1.2)
-            return Response.for_request(request, 487)
-        if response.is_success:
-            if "Contact" not in response.headers:
-                response.headers.add("Contact", self._contact(dialog.local.to_wire()))
-            if request.method == "UPDATE":
-                self._grant_timer(request, response, dialog)
-                self._run_granted_timer(request, response, dialog)
-                if _is_sdp(response):
-                    self._sdp[dialog.id] = response.body
-        return response
-
-    async def _call_answer(
-        self: AsyncUserAgent, request: Request, call: Call, on_offer: OfferHandler
-    ) -> Response:
-        """Answer an offer with :meth:`Call.on_offer`; ``488`` if it refuses."""
-        try:
-            answer = on_offer(request.body)
-            if not isinstance(answer, bytes | str):
-                answer = await answer
-        except SipError, ValueError:
-            return Response.for_request(request, 488)
-        body = _encode(answer)
-        exchange = self._server_exchanges.get(server_key(request))
-        pending = exchange and exchange.tx.state in ("trying", "proceeding")
-        if request.body and pending:  # not cancelled meanwhile
-            call.remote_sdp = request.body
-        headers = [("Content-Type", _SDP)] if body else []
-        return Response.for_request(request, 200, headers=headers, body=body)
-
-    def _interval_too_small(self: AsyncUserAgent, request: Request) -> Response | None:
-        """``422`` for an INVITE or UPDATE whose session interval is too short."""
-        if request.method not in ("INVITE", "UPDATE"):
-            return None
-        if not self._times(request, dialog_id_of(request, incoming=True)):
-            return None
-        decided = session_timer.negotiate(
-            request,
-            wanted=self.settings.session_expires or self.settings.min_se,
-            minimum=self.settings.min_se,
-        )
-        if not isinstance(decided, int):
-            return None
-        return Response.for_request(
-            request,
-            422,
-            to_tag=None if request.to_address.tag else new_tag(),
-            headers=[("Min-SE", str(decided))],
-        )
-
-    def _default_answer(
-        self: AsyncUserAgent, request: Request, dialog: Dialog
-    ) -> Response:
-        """Answer a re-offer from our last SDP, or 488 when that is not possible."""
-        ours = self._sdp.get(dialog.id)
-        if not request.body:
-            if request.method == "UPDATE":
-                return Response.for_request(request, 200)
-            if ours is None:  # a re-INVITE without SDP wants our offer
-                return Response.for_request(request, 488)
-            body = ours
-        elif not _is_sdp(request) or ours is None:
-            return Response.for_request(request, 488)
-        else:
-            limits = self.settings.limits
-            call = self._calls.get(dialog.id)
-            try:
-                answer = answer_update(
-                    parse_sdp(ours, limits=limits),
-                    parse_sdp(request.body, limits=limits),
-                    codecs=call._codecs if call else None,
-                    holding=dialog.holding,
-                )
-            except ParseError:
-                return Response.for_request(request, 488)
-            body = answer.to_bytes()
-            if call is not None:
-                call._renegotiate(request.body, body, local_is_offerer=False)
-        return Response.for_request(
-            request, 200, headers=[("Content-Type", _SDP)], body=body
-        )
 
     def _notify_dialog(self: AsyncUserAgent, notify: Request) -> Dialog | None:
         """Dialog for a NOTIFY that beat the 2xx to our SUBSCRIBE."""
@@ -718,21 +635,31 @@ class Uas:
         last = tx.last_response
         tag = (last.to_tag if last is not None else None) or new_tag()
         if tx.state == "proceeding":
-            terminated = _reply(tx.request, Response.for_request(tx.request, 487), tag)
-            terminated = _with_received(terminated, tx.request, exchange.source)
-            actions = tx.respond(terminated, asyncio.get_running_loop().time())
-
-            async def send() -> None:
-                # Sent first: a hook that raises must not leave the INVITE open.
-                await self._perform(exchange, actions)
-                await self._emit("outgoing_response", terminated)
-
-            self.spawn(send())
-            self._drop_early(cancel.call_id)
-            incoming = self._incoming.get((branch, sent_by, "INVITE"))
-            if incoming is not None:
-                incoming._cancel(terminated, cancel.headers.get("Reason", "CANCEL"))
+            self._end_invite(exchange, tag, cancel.headers.get("Reason", "CANCEL"))
         return _reply(cancel, Response.for_request(cancel, 200), tag)
+
+    def _end_invite(
+        self: AsyncUserAgent,
+        exchange: _Exchange[ServerTransactionMachine],
+        tag: str | None,
+        why: str,
+    ) -> None:
+        """Answer a pending INVITE with 487: its caller gave up."""
+        request = exchange.tx.request
+        terminated = _reply(request, Response.for_request(request, 487), tag)
+        terminated = _with_received(terminated, request, exchange.source)
+        actions = exchange.tx.respond(terminated, asyncio.get_running_loop().time())
+
+        async def send() -> None:
+            # Sent first: a hook that raises must not leave the INVITE open.
+            await self._perform(exchange, actions)
+            await self._emit("outgoing_response", terminated)
+
+        self.spawn(send())
+        self._drop_early(exchange)
+        incoming = self._incoming.get(server_key(request))
+        if incoming is not None:
+            incoming._cancel(terminated, why)
 
     def _complete_2xx(
         self: AsyncUserAgent, request: Request, response: Response
@@ -765,15 +692,19 @@ class Uas:
         dialog: Dialog,
     ) -> None:
         """Store the dialog of a 2xx the transaction took, and see it through."""
-        self._uas_rseq.pop(request.call_id, None)
         dialog.confirm()
         self.dialogs[dialog.id] = dialog
         if _is_sdp(response):
-            self._sdp[dialog.id] = response.body
+            self._set_sdp(dialog.id, response.body)
+            if not request.body:
+                self._offered[dialog.id] = response.cseq.number
         self._run_granted_timer(request, response, dialog)
         # The UAS core retransmits a 2xx until the ACK arrives (§13.3.1.4).
         # The event is there before the task runs: a BYE may come first.
-        acked = self._acks[dialog.id, response.cseq.number] = asyncio.Event()
+        acked = asyncio.Event()
+        self._acks[dialog.id, response.cseq.number] = acked
+        if exchange.accepted is not None:
+            exchange.accepted()
         self.spawn(self._retransmit_2xx(response, exchange.remote, dialog, acked))
 
     async def _retransmit_2xx(

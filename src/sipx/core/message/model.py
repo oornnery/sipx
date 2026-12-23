@@ -43,7 +43,7 @@ from sipx.core.message.headers import (
     parse_decimal,
 )
 from sipx.core.message.status import reason_phrase
-from sipx.core.message.uri import URI, NameAddress
+from sipx.core.message.uri import TEL_DOMAIN, URI, NameAddress
 
 type TransportName = str
 """A transport token in lower case, as in Via and ``;transport=`` (RFC 3261
@@ -83,9 +83,9 @@ class ParseIssue:
 def _address(value: str, name: str) -> NameAddress:
     """From or To, which always carry a URI (only a Contact can be ``*``).
 
-    Either may be ``tel:``; ``uri`` then reads it at the domain ``invalid``.
+    Either may be ``tel:``; ``uri`` then reads it at :data:`TEL_DOMAIN`.
     """
-    address = NameAddress.parse(value, tel_domain="invalid")
+    address = NameAddress.parse(value, tel_domain=TEL_DOMAIN)
     if address.wildcard:
         raise ParseError(f"{name} cannot be '*'", category="header")
     return address
@@ -323,7 +323,7 @@ class Response(_Message):
         to_value = request.headers.first("To")
         if to_tag is not None:
             # Only the tag is read: a tel: To (RFC 3966) is fine here.
-            if NameAddress.parse(to_value, tel_domain="invalid").tag is not None:
+            if NameAddress.parse(to_value, tel_domain=TEL_DOMAIN).tag is not None:
                 raise ParseError("To header already has a tag")
             to_value = f"{to_value};tag={to_tag}"
         copied = Headers([("Via", value) for value in request.headers.get_all("Via")])

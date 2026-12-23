@@ -136,7 +136,10 @@ class Registration:
             result = self._on_change(self)
             if inspect.isawaitable(result):
                 await result
-        except Exception:  # the binding must outlive a bug in the handler
+        except (Exception, asyncio.CancelledError) as error:
+            task = asyncio.current_task()
+            if isinstance(error, asyncio.CancelledError) and task and task.cancelling():
+                raise  # not a bug in the handler, which the binding must outlive
             _LOGGER.exception("the on_change handler failed")
         finally:
             self._changing = False
@@ -532,8 +535,10 @@ class Subscription:
         while True:
             await asyncio.sleep(delay)
             response = None
-            with contextlib.suppress(SipError):
-                response = await self._resubscribe(self.requested)
+            # No answer by the deadline: the notifier has dropped it by then.
+            with contextlib.suppress(SipError, TimeoutError):
+                async with asyncio.timeout_at(deadline):
+                    response = await self._resubscribe(self.requested)
             if response is not None and response.is_success:
                 self._task = None
                 self._accepted(response)
@@ -545,7 +550,7 @@ class Subscription:
                 reason = "rejected" if refused else "timeout"
                 self._end(SubscriptionState("terminated", reason=reason))
                 return
-            delay = max(min(RETRY_DELAY, left / 2), self._ua.settings.t1)
+            delay = min(max(min(RETRY_DELAY, left / 2), self._ua.settings.t1), left)
 
     async def _resubscribe(self, expires: int) -> Response:
         if self.dialog is None:

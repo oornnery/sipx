@@ -211,6 +211,10 @@ class ReceiveStats:
 
 # -- jitter buffer -------------------------------------------------------------------
 
+# Late packets in order, with none on time between them, that mean the sender
+# started over: 100 ms at 20 ms each. A network rarely reorders that many.
+_RESTART_RUN = 5
+
 
 @dataclass(frozen=True, slots=True)
 class Frame:
@@ -233,10 +237,13 @@ class JitterBuffer:
     dropped; past ``max_packets`` the oldest are discarded. A new SSRC, or
     a sequence jump of more than ``max_packets`` either way, is a new
     stream (a transfer, early media then the answer): the buffer restarts
-    on it instead of concealing or dropping until it catches up.
+    on it instead of concealing or dropping until it catches up. A sender
+    that starts over less than that behind is noticed by a run of late
+    packets with none on time between them.
     """
 
     __slots__ = (
+        "_late",
         "_next",
         "_packets",
         "_playing",
@@ -256,6 +263,7 @@ class JitterBuffer:
         self._next: int | None = None  # the playout point; older is late
         self._playing = False
         self._ssrc: int | None = None
+        self._late: list[int] = []  # the run of late packets, in order
 
     def __len__(self) -> int:
         return len(self._packets)
@@ -264,15 +272,19 @@ class JitterBuffer:
         """Buffer ``packet``; ``False`` if it was late or a duplicate."""
         sequence = packet.sequence_number
         if packet.ssrc != self._ssrc or self._jumped(sequence):
-            self._packets.clear()
-            self._next, self._playing = None, False
-            self._ssrc = packet.ssrc
-        late = self._next is not None and not (
-            sequence == self._next or sequence_newer(sequence, self._next)
-        )
-        if late or sequence in self._packets:
+            self._restart(packet.ssrc)
+        if self._next is not None and sequence_newer(self._next, sequence):
+            if self._late and not sequence_newer(sequence, self._late[-1]):
+                self._late.clear()
+            self._late.append(sequence)
+            if len(self._late) < _RESTART_RUN:
+                self.dropped += 1
+                return False
+            self._restart(packet.ssrc)
+        elif sequence in self._packets:
             self.dropped += 1
             return False
+        self._late.clear()
         self._packets[sequence] = packet
         while len(self._packets) > self.max_packets:
             del self._packets[self._oldest()]
@@ -296,6 +308,11 @@ class JitterBuffer:
         if not self._packets:
             self._playing = False  # underrun: refill before playing again
         return Frame(packet)
+
+    def _restart(self, ssrc: int) -> None:
+        self._packets.clear()
+        self._late.clear()
+        self._next, self._playing, self._ssrc = None, False, ssrc
 
     def _jumped(self, sequence: int) -> bool:
         """``sequence`` is too far from the playout point to be this stream."""

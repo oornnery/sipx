@@ -57,6 +57,34 @@ def test_a_restarted_sender_is_still_heard(second) -> None:
     assert heard(("1", 10_000_000, 9), second) == ["1", "2"]
 
 
+def press(digit: str, timestamp: int, sequence: int, marker: bool) -> RtpPacket:
+    payload = TelephoneEvent.for_digit(digit).to_bytes()
+    return RtpPacket(101, sequence, timestamp, 9, payload, marker)
+
+
+@pytest.mark.parametrize(
+    ("sequence", "marker", "digits"),
+    [
+        (31, False, ["1", "2"]),  # the clock went back, the numbers did not
+        (5, True, ["1", "2"]),  # both went back: the marker starts an event
+        (5, False, ["1"]),  # a late packet of an event that was lost
+    ],
+)
+def test_a_clock_slightly_behind_is_a_restart(sequence, marker, digits) -> None:
+    receiver = DtmfReceiver()
+    heard = [
+        receiver.feed(packet)
+        for packet in (
+            press("1", 80_000, 29, True),
+            press("1", 80_000, 30, False),
+            press("2", 40_000, sequence, marker),
+            press("2", 40_000, sequence + 1, False),
+            press("1", 80_000, 29, True),  # late
+        )
+    ]
+    assert [d for d in heard if d] == digits
+
+
 def test_dtmf_relay_round_trip() -> None:
     body = dtmf_relay("#", duration=250)
     assert body == b"Signal=#\r\nDuration=250\r\n"

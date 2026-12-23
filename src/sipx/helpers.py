@@ -7,14 +7,17 @@ import functools
 from collections.abc import Callable, Coroutine, Generator
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from sipx.core.dialog import Dialog
+from sipx.core.dialog import Dialog, DialogId
 from sipx.core.errors import ParseError, TransportError
 from sipx.core.message import Request, Response
 from sipx.core.message.headers import Headers, Via, parse_decimal
 from sipx.core.transaction import ClientTransactionMachine, ServerTransactionMachine
 from sipx.transport import DEFAULT_PORT, Address, is_ip
+
+if TYPE_CHECKING:
+    from sipx.settings import Reply
 
 _SDP = "application/sdp"
 
@@ -90,6 +93,28 @@ def _with_received(response: Response, request: Request, source: Address) -> Res
     return copy
 
 
+def _reply(request: Request, value: Reply, to_tag: str | None) -> Response:
+    """Turn what a handler returned into a :class:`Response`.
+
+    ``to_tag`` goes on the To header unless the handler set one already
+    (RFC 3261 §8.2.6.2).
+    """
+    match value:
+        case Response():
+            response = value
+            if to_tag is not None and response.to_address.tag is None:
+                to = response.headers.first("To")
+                response.headers.replace("To", f"{to};tag={to_tag}")
+            return response
+        case None:
+            return Response.for_request(request, 200, to_tag=to_tag)
+        case int():
+            return Response.for_request(request, value, to_tag=to_tag)
+        case (int() as status, str() as reason):
+            return Response.for_request(request, status, reason, to_tag=to_tag)
+    raise TypeError(f"a handler returned {type(value).__name__}")
+
+
 @dataclass(slots=True)
 class _Exchange[T: (ClientTransactionMachine, ServerTransactionMachine)]:
     """One live client or server transaction and its timer task."""
@@ -104,8 +129,15 @@ class _Exchange[T: (ClientTransactionMachine, ServerTransactionMachine)]:
     # None while it is being built.
     acks: dict[str | None, Request | None] = field(default_factory=dict)
     error: TransportError | None = None  # raised by the waiting UAC instead
-    # Client INVITE only: the dialogs its 1xx made, by To tag.
+    # INVITE only: the dialogs its 1xx made, by To tag; as a server, only its
+    # reliable ones.
     early: dict[str | None, Dialog] = field(default_factory=dict)
+    # Server INVITE only: the dialogs its 1xx named, the last RSeq (RFC 3262 §3),
+    # the PRACKs awaited, and what to do once its 2xx is out.
+    ringing: set[DialogId] = field(default_factory=set)
+    rseq: int = 0
+    unacked: set[asyncio.Future[Request]] = field(default_factory=set)
+    accepted: Callable[[], None] | None = None
 
 
 class Opening[T: AbstractAsyncContextManager[Any]](Coroutine[Any, Any, T]):

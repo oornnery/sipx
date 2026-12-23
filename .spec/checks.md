@@ -12,6 +12,8 @@
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-23 | `uv run task check` (5.0.0) | pass | ruff, ty, full test suite with the CANCEL, BYE, late ACK, RSeq and `tel:` fixes |
+| 2026-12-23 | interop lab, `docs/interop.md` (5.0.0) | pass | Asterisk: register, OPTIONS (UDP, TCP), echo call with hold and DTMF, tone call (UDP, TCP), BLF, user-to-user call with transfer, after the CANCEL, BYE and RTP restart fixes |
 | 2026-12-23 | `uv run task check` (5.0.0) | pass | ruff, ty, full test suite with the fixes of issues 30-49; each of those issues has a test that fails on the code before the fixes. |
 | 2026-12-23 | interop lab, `docs/interop.md` (5.0.0) | pass | Asterisk 22: register, OPTIONS over TCP, echo call with hold/resume and DTMF, tone call over UDP and TCP, user-to-user call, transfer, presence, BLF; SIPp uas.xml and uac.xml |
 | 2026-12-22 | `uv run task check` (5.0.0) | pass | ruff, ty, 702 tests; the 487 of a cancelled call reaches the `outgoing_response` hook. |

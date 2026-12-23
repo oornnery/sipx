@@ -9,6 +9,8 @@ The v5 rebuild. Each item is an issue in the `v5` milestone; the board is
 
 ## Done
 
+- [x] CANCEL and BYE while a hook runs, RTP and DTMF restarts slightly behind,
+  `tel:` targets
 - [x] #43 a TCP peer that does not read freezes or blocks the agent
 - [x] #33 `call()` raises but the INVITE stays alive
 - [x] #30 a re-INVITE that overtakes the ACK ends a healthy call

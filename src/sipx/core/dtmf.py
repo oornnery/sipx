@@ -28,13 +28,11 @@ RFCs observed:
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 from sipx.core.errors import ParseError
-
-if TYPE_CHECKING:
-    from sipx.core.rtp.packet import RtpPacket
+from sipx.core.rtp.packet import RtpPacket, sequence_newer
 
 DTMF_DIGITS = "0123456789*#ABCD"
 """Digit for each RFC 4733 event code 0-15."""
@@ -109,15 +107,19 @@ class DtmfReceiver:
     """Report each key press once from telephone-event RTP packets.
 
     All packets of one event share an RTP timestamp (RFC 4733 §2.5.1.2), so
-    a digit is reported the first time a later timestamp is seen; updates,
+    a digit is reported the first time a new timestamp is seen; updates,
     the repeated end packets and late packets of an earlier event are
-    ignored. A new SSRC, or a timestamp far behind, starts over.
+    ignored. A timestamp behind the last one is a sender that restarted its
+    clock when it is far behind, or when the packet is no late one: its
+    sequence number is newer, or its marker says that the event starts.
     """
 
-    __slots__ = ("_last",)
+    __slots__ = ("_reported", "_sequence", "_ssrc")
 
     def __init__(self) -> None:
-        self._last: tuple[int, int] | None = None  # (ssrc, timestamp)
+        self._ssrc: int | None = None
+        self._sequence = 0  # the newest of the last event
+        self._reported: deque[int] = deque(maxlen=8)  # timestamps, newest last
 
     def feed(self, packet: RtpPacket) -> str | None:
         """Return the digit this packet starts, or ``None``."""
@@ -127,12 +129,20 @@ class DtmfReceiver:
             return None
         if event.digit is None:
             return None
-        if self._last is not None:
-            ssrc, timestamp = self._last
-            behind = (timestamp - packet.timestamp) & 0xFFFFFFFF
-            if packet.ssrc == ssrc and behind < _LATE:
+        if packet.ssrc != self._ssrc:
+            self._ssrc = packet.ssrc
+            self._reported.clear()
+        if self._reported:
+            newer = sequence_newer(packet.sequence_number, self._sequence)
+            if packet.timestamp in self._reported:
+                if newer and packet.timestamp == self._reported[-1]:
+                    self._sequence = packet.sequence_number
                 return None
-        self._last = (packet.ssrc, packet.timestamp)
+            behind = (self._reported[-1] - packet.timestamp) & 0xFFFFFFFF
+            if behind < _LATE and not (newer or packet.marker):
+                return None
+        self._reported.append(packet.timestamp)
+        self._sequence = packet.sequence_number
         return event.digit
 
 

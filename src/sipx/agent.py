@@ -35,24 +35,19 @@ The class is split by job; each part is a mixin in its own module:
  * :mod:`sipx.settings`: :class:`Settings` and the hook types.
  * :mod:`sipx.routing`: destination, Via, Contact (RFC 3581).
  * :mod:`sipx.uas`: receiving and answering requests.
+ * :mod:`sipx.offers`: answering re-offers.
  * :mod:`sipx.invite`: INVITE dialogs, re-offers, session timers.
  * this module: lifecycle, sending requests and the transaction plumbing.
 
-Retransmissions and timeouts come from :mod:`sipx.core.transaction`. Each live
-transaction has a small task that fires its timers, so the client needs a
-running event loop for as long as it is open.
+Each live transaction has a task for its timers (:mod:`sipx.core.transaction`).
 
-RFCs observed:
+RFCs observed here:
 
  * RFC 3261: SIP: Session Initiation Protocol (§8, §9, §10, §12-§18)
- * RFC 3311: The SIP UPDATE Method
  * RFC 3327: Path (Supported: path on REGISTER)
  * RFC 3581: An Extension to SIP for Symmetric Response Routing (rport)
  * RFC 3608: Service Route Discovery During Registration
- * RFC 4028: Session Timers in SIP (via :mod:`sipx.core.ext.timer`)
  * RFC 5626: Managing Client-Initiated Connections (§4.4.1 CRLF keepalive)
- * RFC 6086: SIP INFO Method and Package Framework
- * RFC 6337: SIP Usage of the Offer/Answer Model (hold, glare)
 """
 
 from __future__ import annotations
@@ -73,7 +68,7 @@ from sipx.core.ext.prack import RSeqTracker
 from sipx.core.ext.replaces import Replaces, with_replaces
 from sipx.core.message import Request, Response, new_call_id, new_tag
 from sipx.core.message.headers import CSeq, HeaderInput, Headers, canonical_name
-from sipx.core.message.uri import URI, NameAddress
+from sipx.core.message.uri import TEL_DOMAIN, URI, NameAddress
 from sipx.core.transaction import (
     Action,
     ClientTransactionMachine,
@@ -86,6 +81,7 @@ from sipx.core.transaction import (
 from sipx.helpers import _encode, _Exchange, _host, opening
 from sipx.invite import Calls, _SessionTimer
 from sipx.managed import EventPublishing, Registration, Subscription, Transfer
+from sipx.offers import Offers
 from sipx.routing import Routing
 from sipx.settings import EventHooks, Handler, Hook, HookEvent, Options, Settings
 from sipx.transport import Address, Transport, create_transport
@@ -93,11 +89,9 @@ from sipx.uas import Uas
 
 _HOOK_EVENTS: tuple[HookEvent, ...] = get_args(HookEvent.__value__)
 _CONTACT_METHODS = frozenset({"INVITE", "REGISTER", "SUBSCRIBE", "REFER"})
-# Dropped when a redirect resends a request: a new Via is added per hop and
-# credentials are for the old target.
+# Dropped when a redirect resends a request: they are for the old target.
 _PER_TARGET = frozenset({"via", "authorization", "proxy-authorization"})
-# URI header fields never copied into a request (RFC 3261 §19.1.5): they
-# define the transaction and dialog, or carry credentials.
+# URI header fields never copied into a request (RFC 3261 §19.1.5).
 _URI_HEADERS_IGNORED = frozenset(
     {
         "via", "from", "to", "call-id", "cseq", "max-forwards", "contact",
@@ -105,9 +99,10 @@ _URI_HEADERS_IGNORED = frozenset(
         "proxy-authorization", "body",
     }
 )  # fmt: skip
+_TO_PARAMS_IGNORED = frozenset({"lr", "maddr", "method", "transport", "ttl"})  # §19.1.1
 
 
-class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
+class AsyncUserAgent(Calls, Uas, Offers, Routing, EventPublishing):
     """Asynchronous SIP user agent (UAC and UAS) over one transport.
 
     Args:
@@ -154,21 +149,23 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
         self._server_exchanges: dict[
             tuple[str, str, str], _Exchange[ServerTransactionMachine]
         ] = {}
-        # Call-ID -> INVITE still waiting for its final response, for cancel().
+        # INVITEs without a final response, by Call-ID, for cancel().
         self._pending_invites: dict[str, _Exchange[ClientTransactionMachine]] = {}
         self._handlers: dict[str, Handler] = {}
         self._learned: Address | None = None
-        # UAS 2xx awaiting ACK, by dialog and CSeq number of the INVITE.
+        # UAS 2xx awaiting ACK, by dialog and INVITE CSeq.
         self._acks: dict[tuple[DialogId, int], asyncio.Event] = {}
+        # CSeq of the INVITE whose 2xx made the offer in _sdp, until answered.
+        self._offered: dict[DialogId, int] = {}
         # Late-offer calls whose 2xx carried our offer: the ACK's SDP answer.
         self._late_answers: dict[tuple[DialogId, int], asyncio.Future[bytes]] = {}
         # Early dialogs of INVITEs we sent, and their RSeq state (RFC 3262).
         self._early: dict[DialogId, Dialog] = {}
         self._rseq = RSeqTracker()
-        # Reliable provisionals we sent, by (Call-ID, RSeq, CSeq), and the
-        # last RSeq used per Call-ID (RFC 3262 §3).
+        # Reliable provisionals we sent, by (Call-ID, RSeq, CSeq).
         self._unacked: dict[tuple[str, int, int], asyncio.Future[Request]] = {}
-        self._uas_rseq: dict[str, int] = {}
+        # INVITEs by the early dialogs of our 1xx, for a BYE to one (§15).
+        self._ringing: dict[DialogId, _Exchange[ServerTransactionMachine]] = {}
         # Handles that NOTIFYs are routed to.
         self._subscriptions: dict[DialogId, Subscription] = {}
         self._pending_subscriptions: dict[str, Subscription] = {}  # by Call-ID
@@ -183,7 +180,7 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
         self._incoming: dict[tuple[str, str, str], IncomingCall] = {}
         # Out-of-dialog INVITE (server key) -> the dialog its Replaces names.
         self._replacing: dict[tuple[str, str, str], Dialog] = {}
-        # Our last SDP per dialog, and dialogs with a re-offer in flight.
+        # Our last SDP per dialog, and re-offers in flight.
         self._sdp: dict[DialogId, bytes] = {}
         self._offering: set[DialogId] = set()
         self._answering: set[DialogId] = set()
@@ -249,6 +246,7 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
             exchange.inbox.put_nowait(None)
         self._client_exchanges.clear()
         self._server_exchanges.clear()
+        self._ringing.clear()
         await transport.close()
 
     # -- UAS registration ------------------------------------------------
@@ -301,9 +299,12 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
         Header fields in the URI (``sip:carol@x?Replaces=...``, as a
         Refer-To gives them) move into the request, unescaped, except the
         ones that define the transaction or dialog (RFC 3261 §19.1.5).
+
+        A ``tel:`` number, such as the From of a call out of a gateway, goes to
+        the domain of ``aor``, else of the proxy (§19.1.6), or ``ValueError``.
         """
         method = method.upper()
-        target = uri if isinstance(uri, URI) else URI.parse(uri)
+        target = self._target(uri)
         uri_headers = [
             (name, unquote_percent(value))
             for name, value in target.headers
@@ -312,14 +313,17 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
         target = replace(target, headers=())
         public = self._public_address()
         aor = self.settings.aor or f"sip:anonymous@{_host(public[0])}"
-        to = aor if method == "REGISTER" else target.to_wire()
-        if method == "REGISTER" and target.user is not None:
-            target = URI(scheme=target.scheme, host=target.host, port=target.port)
+        kept = [p for p in target.parameters if p[0].lower() not in _TO_PARAMS_IGNORED]
+        to = NameAddress(uri=replace(target, parameters=tuple(kept)))
+        if method == "REGISTER":
+            to = NameAddress.parse(aor)
+            if target.user is not None:
+                target = URI(scheme=target.scheme, host=target.host, port=target.port)
         fields = Headers(
             [
                 ("Max-Forwards", "70"),
                 ("From", f"{NameAddress.parse(aor).to_wire()};tag={new_tag()}"),
-                ("To", NameAddress.parse(to).to_wire()),
+                ("To", to.to_wire()),
                 ("Call-ID", new_call_id()),
                 ("CSeq", str(CSeq(1, method))),
             ]
@@ -337,7 +341,7 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
             fields.add(name, value)
         fields.update(uri_headers)
         fields.update(headers)
-        sender = NameAddress.parse(fields.first("From"))
+        sender = NameAddress.parse(fields.first("From"), tel_domain=TEL_DOMAIN)
         if sender.tag is None:  # a From passed in ``headers`` still needs one
             fields.replace("From", f"{sender.to_wire()};tag={new_tag()}")
         return Request(method, target, fields, body)
