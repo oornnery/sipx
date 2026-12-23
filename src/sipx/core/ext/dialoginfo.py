@@ -7,8 +7,8 @@ the watched user::
     body = DialogInfo("sip:bob@example.com", 0, "full", (ringing,)).to_xml()
     assert parse_dialog_info(body).dialogs == (ringing,)
 
-Only the attributes below are kept; identities, targets and extensions are
-ignored.
+Only the attributes below are kept; targets, display names, the local identity
+and extensions are ignored.
 
 RFCs observed:
 
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
-from xml.etree.ElementTree import Element, SubElement
+from xml.etree.ElementTree import Element, SubElement  # nosec B405 # it only builds
 
 from sipx.core.errors import ParseError
 from sipx.core.ext import _xml
@@ -44,7 +44,7 @@ def _check(value: object, alias: object, name: str) -> None:
 
 @dataclass(frozen=True, slots=True)
 class DialogEntry:
-    """One ``<dialog>`` and its ``<state>``."""
+    """One ``<dialog>``, its ``<state>`` and the identity of the ``remote`` side."""
 
     id: str
     state: CallState
@@ -52,6 +52,7 @@ class DialogEntry:
     local_tag: str | None = None
     remote_tag: str | None = None
     direction: Direction | None = None
+    remote: str | None = None
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -100,6 +101,9 @@ class DialogInfo:
             present = {k: v for k, v in optional.items() if v is not None}
             node = SubElement(root, "dialog", {"id": item.id, **present})
             SubElement(node, "state").text = item.state
+            if item.remote is not None:
+                remote = SubElement(node, "remote")
+                SubElement(remote, "identity").text = item.remote
         return _xml.serialize(root, category=_CATEGORY)
 
 
@@ -111,6 +115,7 @@ def _entry(node: Element) -> DialogEntry:
         node.get("local-tag"),
         node.get("remote-tag"),
         cast("Direction | None", node.get("direction")),
+        node.findtext(f"{_NS}remote/{_NS}identity", "").strip() or None,
     )
 
 

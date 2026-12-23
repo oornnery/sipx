@@ -18,7 +18,7 @@ from sipx.core.message import TransportName
 type Address = tuple[str, int]
 
 DEFAULT_CONNECT_TIMEOUT = 5.0
-"""Seconds allowed to open a TCP connection."""
+"""Seconds allowed to open a TCP or TLS connection."""
 _QUEUE_SIZE = 1024
 _READ_SIZE = 65536
 
@@ -54,7 +54,7 @@ async def resolve_all(
     if is_ip(host):
         # getaddrinfo runs in the default executor; under load its queue
         # delays every request by seconds even for a literal address.
-        return [(host.strip("[]"), port)]
+        return [(str(ipaddress.ip_address(host.strip("[]"))), port)]
     loop = asyncio.get_running_loop()
     try:
         infos = await loop.getaddrinfo(

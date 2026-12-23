@@ -101,7 +101,7 @@ async def test_a_failure_exits_1(capsys) -> None:
         [],
         ["options"],
         ["message", "sip:bob@127.0.0.1"],
-        ["options", "sip:bob@127.0.0.1", "--transport", "tls"],
+        ["options", "sip:bob@127.0.0.1", "--transport", "sctp"],
         ["register", "--password", "x"],
     ],
 )

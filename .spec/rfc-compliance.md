@@ -31,5 +31,5 @@ the part named, not the whole RFC.
 | 6086       | INFO, with info packages                                            | `call.py`, `uas.py`                            |
 | 6665       | SUBSCRIBE and NOTIFY, both sides                                    | `core/ext/events.py`, `managed.py`, `agent.py` |
 
-Not in this version: TLS and `sips:`, WebSocket (RFC 7118), ICE, STUN and TURN,
+Not in this version: WebSocket (RFC 7118), ICE, STUN and TURN,
 SRTP, DNS NAPTR/SRV (RFC 3263), MWI (RFC 3842), GRUU and outbound flows, Opus.

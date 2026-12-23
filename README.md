@@ -49,12 +49,12 @@ audio and DTMF.
 ## What is in this version
 
 In: REGISTER with Digest; INVITE, ACK, BYE, CANCEL; dialogs and transactions;
-SDP offer/answer; RTP with G.711, RTCP, DTMF (RFC 4733 and INFO); UDP and TCP;
-OPTIONS, MESSAGE, INFO; hold and resume; PRACK; session timers;
+SDP offer/answer; RTP with G.711, RTCP, DTMF (RFC 4733 and INFO); UDP, TCP and
+TLS; OPTIONS, MESSAGE, INFO; hold and resume; PRACK; session timers;
 SUBSCRIBE/NOTIFY, presence, BLF, PUBLISH; REFER and Replaces; identity headers;
 `rport` and keep-alive; a redacted SIP trace and a call report.
 
-Not in this version: TLS, WebSocket, ICE/STUN/TURN, SRTP, DNS NAPTR/SRV, MWI,
+Not in this version: WebSocket, ICE/STUN/TURN, SRTP, DNS NAPTR/SRV, MWI,
 GRUU and outbound, Opus, a blocking API.
 
 The RFC by RFC list is in [`.spec/rfc-compliance.md`](.spec/rfc-compliance.md).
@@ -66,6 +66,24 @@ The snippets run inside `async with AsyncUserAgent(...) as ua:`.
 ```python
 AsyncUserAgent("sip:1001@pbx.example", auth=("1001", password))
 ```
+
+### TLS
+
+```python
+AsyncUserAgent("sip:1001@pbx.example", auth=("1001", password), transport="tls")
+```
+
+The port is 5061 unless the URI has one, and `sips:` URIs work too. The server's
+certificate must be valid for the host in the URI and come from an authority
+the system trusts. For a private one, name its PEM file:
+`tls_ca="ca.crt"`. The check cannot be turned off.
+
+Calls come in over the connection to the registrar:
+`register(keepalive=25)` keeps it open and registers again if it is lost. To
+accept connections as well, give a certificate and an address:
+`tls_cert="host.crt", tls_key="host.key", local_address=("0.0.0.0", 5061)`.
+
+TLS covers the signalling. Audio is still plain RTP.
 
 ### Register
 
@@ -173,14 +191,163 @@ and who ended the call. A refused call raises `StatusError` with `.response` and
 sipx register [uri] [--expires 3600]
 sipx options uri
 sipx message uri text
-sipx call uri [--dtmf DIGITS] [--duration 10]
+sipx call uri [--dtmf DIGITS] [--duration 10] [--play WAV] [--ladder | --json]
+sipx answer [--port PORT] [--ring 1] [--play WAV]
+sipx watch 1001 1002 ...
+sipx send file.sip [--to uri] [--env NAME] [--var name=value] [--auth] [--json]
+sipx run scenarios/ [--env NAME] [--var name=value] [--timeout 30] [--json]
+sipx bench [folder] [--env NAME]
 ```
 
-All take `--aor`, `--user`, `--proxy`, `--transport udp|tcp` and `--trace`. The
-password comes from `SIPX_PASSWORD`; `register` and `--user` ask for it when
-that is unset.
+All but `bench` take `--aor`, `--user` and `--transport udp|tcp|tls`, and all but
+`send` and `bench` take `--proxy` and `--trace`. [TLS](#tls) adds `--tls-ca`, and
+`--tls-cert` and `--tls-key`, to the commands that send SIP, except that `send` has only
+`--tls-ca`. The password comes from `SIPX_PASSWORD`; `register`, `--user` and
+`answer --aor` ask for it when that is unset. `send` uses it only with `--auth`, and
+`send` and `run` do not ask with `--json`.
+
+`pip install "sipx[tui]"` adds a live screen to `call`, `answer`, `watch` and `run`,
+drawn below the prompt: call state, audio levels, digits, and keys to dial,
+hold, show the SIP ladder and hang up. With the ladder open, the up and down
+arrows pick a message and show its text, credentials masked, and page up and
+page down scroll it; after the call the ladder stays until `q`, unless
+`--duration` is given. In a pipe, with `--json` or `--trace`, or
+without the extra, the output is plain text.
+
+- `call` hangs up after 10 seconds, or when you press `q` on the live screen.
+  `--ladder` prints who sent what and when, `--json` the result for a script.
+- `answer` registers when `--aor` is given and otherwise only listens.
+- `watch` shows who is in a call (BLF, the `dialog` event). A bare name is at
+  the domain of `--aor`.
+- `send` sends a file exactly as written, right or wrong, and prints the
+  answers. It sends nothing else: no ACK, no CANCEL. `--auth` answers one 401 or 407 as
+  `--user`, or the user of `--aor`.
+
+A file for `send` can use `{{local}}`, `{{local_ip}}`, `{{transport}}`,
+`{{branch}}`, `{{tag}}`, `{{call_id}}` and `{{length}}`, filled in for each run, and
+any name given by `--var` or by the TOML file of `--env` (`--env lab` reads
+`envs/lab.toml`):
+
+```text
+OPTIONS sip:{{user}}@127.0.0.1 SIP/2.0
+Via: SIP/2.0/{{transport}} {{local}};branch={{branch}};rport
+Max-Forwards: 70
+From: <sip:me@{{local}}>;tag={{tag}}
+To: <sip:{{user}}@127.0.0.1>
+Call-ID: {{call_id}}
+CSeq: 1 OPTIONS
+Content-Length: {{length}}
+```
+
+The exit code is 0 on success, 1 when the call or request failed, 2 for wrong
+arguments and 130 after Ctrl-C in plain text.
+
+### Scenarios
+
+`sipx run` runs SIP tests written in Python. A scenario is an `async def` that
+gets an open agent and the variables of `--env` and `--var`. It passes when it
+returns and fails when it raises:
+
+```python
+from sipx.bench import scenario
+from sipx.rtp import RtpSession
+
+
+@scenario
+async def call_ivr(ua, env):
+    """The IVR answers and hears the digits."""
+    async with RtpSession() as rtp, ua.call(env.ivr, rtp) as call:
+        await rtp.send_dtmf("4")
+        await rtp.send_dtmf("2")
+    assert call.report.status_code == 200
+    assert call.report.setup_seconds < 2
+```
+
+```toml
+# envs/lab.toml
+aor = "sip:1001@pbx.example"
+ivr = "sip:700@pbx.example"
+```
+
+```text
+$ sipx run scenarios/ --env lab
+✓ call_ivr                       2.4 s
+✗ transfer                       5.0 s
+    scenarios/transfer.py:14
+    assert result.status_code == 200
+      result.status_code = 603
+    trace: runs/2026-12-23-140211/transfer.sip
+
+1 passed  1 failed
+```
+
+- `sipx run` takes a file or a folder. Files whose name starts with `_` are not
+  run: the others import them.
+- `aor`, `user`, `proxy`, `transport`, `tls_ca`, `tls_cert` and `tls_key` in the
+  env file set up the agent, unless the option is given. The password comes from
+  `SIPX_PASSWORD`.
+- Scenarios run one after the other, each with a new agent. One that takes
+  longer than `--timeout` seconds fails.
+- An `assert` that fails in a handler or in `ua.spawn()` also fails the scenario,
+  and so does one in a file they import.
+- A failure leaves its messages in `runs/`, credentials masked.
+- The exit code is 0 when all pass and 1 when any fails.
+- `--json` prints one line of JSON for each message and each result, and leaves
+  nothing in `runs/`.
+
+[`examples/scenarios/`](examples/scenarios/) runs without a server.
+
+### Workbench
+
+`sipx bench`, with `pip install "sipx[tui]"`, opens a folder in a full-screen
+editor to write and run SIP tests:
+
+```text
+scenarios/   .py files with @scenario, as for sipx run
+requests/    .sip files, as for sipx send
+templates/   your own starts for new files
+envs/        lab.toml, live.toml: the variables of each server
+runs/        what each run sent and received
+```
+
+| Key                 | Does                                                             |
+| ------------------- | ---------------------------------------------------------------- |
+| `f5`                | saves and runs the open file; stops it when it is running        |
+| `ctrl+n`            | new file from a template: calls, REGISTER, CANCEL, transfer      |
+| `ctrl+s`            | saves                                                            |
+| `ctrl+e`            | changes the environment                                          |
+| `f6`                | in a request, answers a 401 or 407 or leaves it unanswered       |
+| `ctrl+t`            | makes a scenario from the open request                           |
+| `f2`                | goes to the earlier runs and back                                |
+| `r`, `d`, `x`, `/`  | in the runs: run again, compare, export the messages, find       |
+| `f3`, then `enter`  | goes to the ladder and opens the whole message                   |
+| `ctrl+q`            | quits                                                            |
+
+- With one file in `envs/`, that is the environment; with more, `--env` or
+  `ctrl+e` picks it.
+- A failed run shows what changed since the last time the same scenario passed.
+- Stopping a scenario, or quitting, first gives it 5 seconds to end its call.
+- The password comes from `SIPX_PASSWORD`, is never written, and is used in a
+  request only after `f6`, until the environment changes.
+- `runs/` masks the credentials of the messages and keeps the rest, such as
+  addresses, numbers and variables in other headers. It has a `.gitignore` of its
+  own, so Git leaves it out.
 
 More in [`examples/`](examples/): each script says how to run it.
+
+## Skill for AI agents
+
+[`skills/sipx/`](skills/sipx/SKILL.md) is an [Agent Skill](https://agentskills.io):
+it teaches an agent such as Claude Code to use the library and the command, with
+the API, how to test without a server and what to look at when a call fails.
+
+```bash
+npx skills add oornnery/sipx        # this project
+npx skills add oornnery/sipx -g     # every project of your user
+```
+
+Without Node, copy `skills/sipx/` to `~/.claude/skills/`, or to
+`.claude/skills/` in one project.
 
 ## Layout
 
@@ -188,9 +355,10 @@ More in [`examples/`](examples/): each script says how to run it.
 | --------------------- | ---------------------------------------------------- |
 | `src/sipx/`           | the user agent: registrations, calls, subscriptions  |
 | `src/sipx/core/`      | sans-I/O protocol: messages, SDP, dialogs, auth, RTP |
-| `src/sipx/transport/` | UDP and TCP                                          |
+| `src/sipx/transport/` | UDP, TCP and TLS                                     |
 | `src/sipx/rtp.py`     | `RtpSession`                                         |
-| `src/sipx/cli.py`     | the `sipx` command                                   |
+| `src/sipx/cli/`       | the `sipx` command                                   |
+| `skills/sipx/`        | the skill for AI agents                              |
 
 `import sipx` gives the public API.
 

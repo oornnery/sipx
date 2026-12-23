@@ -352,7 +352,7 @@ def test_create_transport() -> None:
     assert DEFAULT_PORT == 5060
 
 
-@pytest.mark.parametrize("name", ["tls", "sctp", ""])
+@pytest.mark.parametrize("name", ["sctp", ""])
 def test_create_transport_rejects_other_names(name: str) -> None:
     with pytest.raises(ValueError, match="unknown transport"):
         create_transport(name)

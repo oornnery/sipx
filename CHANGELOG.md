@@ -1,5 +1,119 @@
 # CHANGELOG
 
+## 5.0.9 - 2026-12-23
+
+### Fixed
+
+- `sipx bench` on Windows: stopping a scenario, or quitting, gives it time to end
+  its call.
+
+## 5.0.8 - 2026-12-23
+
+### Added
+
+- `sipx bench`: a full-screen editor that runs scenarios and requests, shows the
+  SIP ladder, and keeps the runs to compare a failure with the last time it passed.
+- `sipx run --json` and `sipx send --json`: each message and each result as a line
+  of JSON.
+- `sipx send --auth` answers a 401 or 407 with the password in `SIPX_PASSWORD`.
+- `{{local_ip}}` in the files of `sipx send`.
+
+### Changed
+
+- `sipx send` takes `aor`, `user`, `transport` and `tls_ca` from the environment
+  file when the option is not given, as `sipx run` does.
+
+## 5.0.7 - 2026-12-23
+
+### Added
+
+- Python 3.15: the tests run on it too, on Linux and Windows.
+
+### Changed
+
+- `uv run task check` also runs `rumdl` on the Markdown, `bandit` on the code and
+  `pip-audit` on the dependencies.
+
+## 5.0.6 - 2026-12-23
+
+### Added
+
+- `sipx run`: runs the scenarios of a file or a folder, SIP tests written as
+  `async def` with `@scenario` from `sipx.bench`. A failure shows the line, the
+  values compared and where its messages were saved. The exit code is 1 when any
+  fails.
+
+## 5.0.5 - 2026-12-23
+
+### Added
+
+- `sipx call`: with the ladder open on the live screen, the up and down arrows
+  pick a message and show its text, credentials masked. The ladder stays on the
+  screen after the call, until `q`, unless `--duration` is given.
+
+### Fixed
+
+- The ladder marks the requests that carry credentials with `auth`.
+
+## 5.0.4 - 2026-12-23
+
+### Added
+
+- A skill that teaches AI agents to use the library and the command:
+  `npx skills add oornnery/sipx`.
+
+### Fixed
+
+- Over TCP, a request to a name with several addresses goes over the connection
+  already open. Before, each request first tried again the addresses that refuse,
+  which takes about two seconds each on Windows.
+
+## 5.0.3 - 2026-12-23
+
+### Added
+
+- `transport="tls"`, on port 5061 by default, and `sips:` URIs over it. The
+  server's certificate is always checked against the host in the URI. `tls_ca`
+  trusts a private authority; `tls_cert` and `tls_key` accept connections.
+- `--transport tls`, `--tls-ca`, `--tls-cert` and `--tls-key` on the command
+  line.
+
+### Changed
+
+- Over TCP without a listening port, the Contact names the connection each
+  message goes over. Before, the first request had no port, and later ones kept
+  the address of the first connection after a reconnection or with another
+  server.
+- `register(keepalive=...)` registers again when the TCP connection was lost and
+  had to be opened again, so calls keep coming in.
+
+### Fixed
+
+- Closing an agent does not wait for a client that connected and went silent.
+
+## 5.0.2 - 2026-12-23
+
+### Added
+
+- `sipx answer`, `sipx watch` (BLF) and `sipx send`, which sends the message of
+  a file as written.
+- `sipx call`: `--play`, `--ladder` and `--json`.
+- The `tui` extra: live screens for `call`, `answer` and `watch`.
+- `DialogEntry.remote`: who the other side of a watched call is.
+
+### Fixed
+
+- `RtpSession` dropped all audio and digits of a peer with two addresses that
+  first sent from the other one and then from the one in its SDP.
+- Closing the user agent right after giving up a ringing call sends the CANCEL;
+  before, the phone went on ringing.
+- Control characters in a peer's reason phrase no longer reach the terminal.
+
+## 5.0.1 - 2026-12-23
+
+- A `tel:` target with a `sips:` address in `aor` raises `TransportError`, like
+  any `sips:` destination, instead of being sent in the clear.
+
 ## 5.0.0 - 2026-12-23
 
 A rebuild. The API of 4.0.0 is gone: [docs/migration.md](docs/migration.md).

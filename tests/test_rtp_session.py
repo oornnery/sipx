@@ -208,6 +208,25 @@ async def test_stranger_is_ignored_after_latch() -> None:
         assert a.stats.received == 1
 
 
+async def test_the_sdp_address_is_still_heard_after_a_latch() -> None:
+    # Both sides latch at once: the peer first sends from another address of its
+    # host, then from the one it announced, because that is where we sent to.
+    a, b = await pair(jitter_depth=1)
+    async with a, b, RtpSession(("127.0.0.1", 0), a.local_address) as c:
+        a.configure(
+            NegotiatedAudio(
+                Codec(0, "PCMU", 8000), 101, *c.local_address, "sendrecv", 20
+            )
+        )
+        c.telephone_event = b.telephone_event = 101
+        b.remote = a.local_address
+        await b.send_dtmf("1", duration=20)
+        assert await a.receive_dtmf(timeout=1) == "1"
+        assert a.remote == b.local_address
+        await c.send_dtmf("2", duration=20)
+        assert await a.receive_dtmf(timeout=1) == "2"
+
+
 async def test_a_new_sdp_address_is_latched_again() -> None:
     a, b = await pair(jitter_depth=1)
     async with a, b, RtpSession(("127.0.0.1", 0), a.local_address) as c:

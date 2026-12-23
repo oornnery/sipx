@@ -161,7 +161,7 @@ class _Message:
 
     def to_bytes(self, *, limits: Limits = DEFAULT_LIMITS) -> bytes:
         """Serialize; see :func:`serialize_message`."""
-        assert isinstance(self, Request | Response)  # noqa: S101 - narrows self for ty
+        assert isinstance(self, Request | Response)  # noqa: S101 # nosec B101 # narrows self for ty
         return serialize_message(self, limits=limits)
 
 

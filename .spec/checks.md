@@ -6,12 +6,22 @@
 | --- | --- | --- |
 | `ruff format --check .` | formatting | pass |
 | `ruff check .` | lint | pass |
-| `uv run task check` | lint, format, types, tests (v5) | pass |
+| `uv run task check` | ruff, rumdl, ty, bandit, pip-audit, tests (v5) | pass |
 
 ## Latest Results
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-23 | `task lint`, `types`, `sec`, pytest in three parts (5.0.9) | pass | 977 tests on 3.14, Linux; `ty` on `src/sipx/cli` for `win32` too |
+| 2026-12-23 | CI `test` (5.0.8) | fail | Windows, 3.14 and 3.15: a stopped run of `sipx bench` was killed before its `finally`; Linux passes |
+| 2026-12-23 | `task lint`, `types`, `sec`, pytest in four parts (5.0.8) | pass | 977 tests on 3.14; `sipx bench` driven in a pseudo-terminal: run, stop, quit during a run, save |
+| 2026-12-23 | `task lint`, `types`, `sec`, pytest in four parts (5.0.7) | pass | 918 tests on 3.14; 836 of them (agent, cli, core, transport) also on 3.15 |
+| 2026-12-23 | ruff, ty, pytest in four parts (5.0.6) | pass | 918 tests; `sipx run` with passing and failing scenarios on loopback, plain and in a pseudo-terminal |
+| 2026-12-23 | ruff, ty, pytest in four parts (5.0.5) | pass | 893 tests; `sipx call` driven in a pseudo-terminal, 84 and 130 columns, against an agent on loopback |
+| 2026-12-23 | ruff, ty, pytest in four parts (5.0.4) | pass | 890 tests; `sipx answer`, `call` and `options` of the skill against each other on loopback |
+| 2026-12-23 | ruff, ty, pytest in four parts (5.0.3) | pass | 880 tests; `register`, `options`, `call`, `answer` and `watch` over TLS against the Asterisk lab |
+| 2026-12-23 | ruff, ty, pytest in two halves (5.0.2) | pass | 844 tests; `call`, `answer` and `watch` against the Asterisk lab |
+| 2026-12-23 | `uv run task check` (5.0.1) | pass | ruff, ty, 824 tests |
 | 2026-12-23 | `uv run task check` (5.0.0) | pass | ruff, ty, full test suite with the CANCEL, BYE, late ACK, RSeq and `tel:` fixes |
 | 2026-12-23 | interop lab, `docs/interop.md` (5.0.0) | pass | Asterisk: register, OPTIONS (UDP, TCP), echo call with hold and DTMF, tone call (UDP, TCP), BLF, user-to-user call with transfer, after the CANCEL, BYE and RTP restart fixes |
 | 2026-12-23 | `uv run task check` (5.0.0) | pass | ruff, ty, full test suite with the fixes of issues 30-49; each of those issues has a test that fails on the code before the fixes. |
