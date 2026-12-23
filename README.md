@@ -196,7 +196,7 @@ sipx answer [--port PORT] [--ring 1] [--play WAV]
 sipx watch 1001 1002 ...
 sipx send file.sip [--to uri] [--env NAME] [--var name=value] [--auth] [--json]
 sipx run scenarios/ [--env NAME] [--var name=value] [--timeout 30] [--json]
-sipx bench [folder] [--env NAME]
+sipx bench [folder] [--env NAME] [--vi]
 ```
 
 All but `bench` take `--aor`, `--user` and `--transport udp|tcp|tls`, and all but
@@ -292,8 +292,8 @@ $ sipx run scenarios/ --env lab
   and so does one in a file they import.
 - A failure leaves its messages in `runs/`, credentials masked.
 - The exit code is 0 when all pass and 1 when any fails.
-- `--json` prints one line of JSON for each message and each result, and leaves
-  nothing in `runs/`.
+- `--json` prints one line of JSON for each message, with the addresses of both
+  sides, and for each result. It leaves nothing in `runs/`.
 
 [`examples/scenarios/`](examples/scenarios/) runs without a server.
 
@@ -321,8 +321,14 @@ runs/        what each run sent and received
 | `f2`                | goes to the earlier runs and back                                |
 | `r`, `d`, `x`, `/`  | in the runs: run again, compare, export the messages, find       |
 | `f3`, then `enter`  | goes to the ladder and opens the whole message                   |
+| `f4`                | turns the vi keys of the editor on and off; `--vi` starts on     |
+| `ctrl+←`, `ctrl+→`  | moves the divider beside the panel; the mouse drags it           |
 | `ctrl+q`            | quits                                                            |
 
+- With the vi keys, `tab` goes to the next panel unless you are inserting text.
+  `:w` saves, `:q` quits and `:wq` does both; `:q!` quits without saving.
+- While you type in the editor, `ctrl+←` and `ctrl+→` move by a word: use them from
+  another panel, or from the normal mode of vi, to move the divider.
 - With one file in `envs/`, that is the environment; with more, `--env` or
   `ctrl+e` picks it.
 - A failed run shows what changed since the last time the same scenario passed.

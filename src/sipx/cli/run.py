@@ -25,7 +25,8 @@ from sipx import AsyncUserAgent, EventHooks, Request, Response, redact
 from sipx.bench import Env, Scenario, is_scenario
 from sipx.cli.job import Job
 from sipx.cli.records import Records, traced
-from sipx.cli.text import Line, ansi, clean
+from sipx.cli.text import Ends, Line, ansi, clean
+from sipx.trace import ENDS
 
 _RUNS = Path("runs")
 _SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -99,7 +100,7 @@ class _Trace:
     """Every message of one scenario, credentials masked."""
 
     started: float
-    tell: Callable[[float, bool, str], None] | None = None
+    tell: Callable[[float, bool, str, Ends], None] | None = None
     """Gets each message as it goes by."""
     messages: list[str] = field(default_factory=list)
 
@@ -123,7 +124,7 @@ class _Trace:
         text = "\n".join(redact(message).splitlines()).rstrip()
         self.messages.append(traced(at, sent, text))
         if self.tell is not None:
-            self.tell(at, sent, text)
+            self.tell(at, sent, text, ENDS.get())
 
     def save(self, folder: Path, name: str) -> Path:
         folder.mkdir(parents=True, exist_ok=True)

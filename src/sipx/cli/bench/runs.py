@@ -23,6 +23,7 @@ from typing import Any, TextIO
 from sipx.cli.bench.project import inside
 from sipx.cli.ladder import Row, row
 from sipx.cli.records import traced
+from sipx.cli.text import clean
 
 _FILE = "run.jsonl"
 _COMMAND = "from sipx.cli import main; raise SystemExit(main())"
@@ -83,6 +84,8 @@ def add(runs: tuple[Run, ...], start: Run, record: dict[str, Any]) -> tuple[Run,
     *done, last = runs
     if record["type"] == "message":
         new = row(record["at"], record["sent"], record["text"])
+        new.local = clean(record.get("local", ""))  # none before 5.0.11
+        new.remote = clean(record.get("remote", ""))
         return (*done, replace(last, rows=(*last.rows, new), seconds=new.seconds))
     return (
         *done,
@@ -237,6 +240,9 @@ def _checked(line: str) -> dict[str, Any]:
         elif not isinstance(value, kind) or (
             kind is list and not all(isinstance(item, str) for item in value)
         ):
+            raise TypeError(name)
+    for name in ("local", "remote"):
+        if not isinstance(record.get(name, ""), str):
             raise TypeError(name)
     scenario = record.get("scenario", "x")
     if Path(scenario).name != scenario:  # it names the exported file

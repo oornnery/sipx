@@ -15,7 +15,7 @@ The library is experimental and its API changes between versions. Never guess a 
 python -c "import sipx; print(sipx.__version__); help(sipx.AsyncUserAgent.call)"
 ```
 
-This page is for 5.0.10. `sipx run` came in 5.0.6 and `sipx bench` in 5.0.8. Before 5.0.2 the command has no `answer`, `watch`, `send`, `--ladder` or `--json`, and
+This page is for 5.0.11. `sipx run` came in 5.0.6 and `sipx bench` in 5.0.8. Before 5.0.2 the command has no `answer`, `watch`, `send`, `--ladder` or `--json`, and
 before 5.0.3 there is no TLS.
 
 Pick by the job:
@@ -258,7 +258,8 @@ sipx run scenarios/ --env lab --json
 - `send` sends a file exactly as written, for malformed or unusual messages. It fills in `{{branch}}`, `{{tag}}`,
   `{{call_id}}`, `{{local}}`, `{{local_ip}}`, `{{transport}}`, `{{length}}` and each `--var name=value`. `--auth`
   answers one 401 or 407.
-- `run --json` and `send --json` print a line of JSON for each message and each result.
+- `run --json` and `send --json` print a line of JSON for each message and each result. A message has `at`, `sent`,
+  `local`, `remote` and `text`; the addresses came in 5.0.11.
 - `sipx bench` is a full-screen editor for a person at a terminal, with the folders `scenarios/`, `requests/`,
   `templates/` and `envs/`. In a script or an agent session, use `sipx run` and `sipx send`.
 - With `SIPX_PASSWORD` set, every command needs `--aor` or `--user`. Without it, `register` and `answer --aor` ask

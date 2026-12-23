@@ -5,7 +5,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from tuitela import Field, ListState, Model, Text, TreeNode, TreeState
+from tuitela import (
+    Field,
+    ListState,
+    ModalEditorState,
+    Model,
+    SplitPaneState,
+    Text,
+    TreeNode,
+    TreeState,
+)
 
 from sipx.cli.bench import project, runs
 from sipx.cli.bench.runs import Run
@@ -20,7 +29,7 @@ class Bench(Model):
     tree: TreeState = TreeState()
     path: Path | None = None
     """The open file, relative to :attr:`root`."""
-    editor: Field = Field(multiline=True)
+    editor: Field | ModalEditorState = Field(multiline=True)
     saved: str = ""
     """The open file as it is on disk."""
     env: str = ""
@@ -43,12 +52,19 @@ class Bench(Model):
     """``editor`` or ``runs``."""
     messages: ListState = ListState()
     """The messages of :attr:`shown`."""
+    tree_split: SplitPaneState = SplitPaneState(0.26)
+    runs_split: SplitPaneState = SplitPaneState(0.34)
+    ladder_split: SplitPaneState = SplitPaneState(0.5)
     width: int = 100
     height: int = 30
 
     @property
     def dirty(self) -> bool:
-        return self.path is not None and self.editor.value != self.saved
+        return self.path is not None and self.editor.text != self.saved
+
+    @property
+    def vi(self) -> bool:
+        return isinstance(self.editor, ModalEditorState)
 
     @property
     def request(self) -> bool:
@@ -70,7 +86,7 @@ class Bench(Model):
         return node.data if node else None
 
 
-def opened(root: Path, env: str | None) -> Bench:
+def opened(root: Path, env: str | None, *, vi: bool = False) -> Bench:
     """The workbench of the folder ``root``.
 
     Raises:
@@ -84,6 +100,8 @@ def opened(root: Path, env: str | None) -> Bench:
         env = names[0]
     env = Path(env or "").stem  # NAME, or envs/NAME.toml
     bench = Bench(root=root, env=env)
+    if vi:
+        bench = bench.set(editor=ModalEditorState())
     bench = bench.set(values=tuple(project.environment(root, env).items()))
     return with_past(with_files(bench), runs.history(root))
 

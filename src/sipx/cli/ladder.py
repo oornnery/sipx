@@ -28,6 +28,9 @@ class Row:
     color: str
     message: str
     """The whole message, credentials masked."""
+    local: str = ""
+    remote: str = ""
+    """The addresses of both sides, as ``host:port``, when they are known."""
 
 
 class Ladder:

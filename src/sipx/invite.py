@@ -264,7 +264,7 @@ class Calls:
         if exchange is not None:
             exchange.acks[response.to_tag] = request
         try:
-            await self._emit("request", request)
+            await self._emit("request", request, remote)
         finally:  # a hook that raises must not leave the callee without it
             await self.transport.send(request.to_bytes(), remote)
 

@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 5.0.11 - 2026-12-23
+
+### Added
+
+- `sipx bench`: vi keys in the editor, with `f4` or `--vi`.
+- `sipx bench`: the panels change width, with the mouse or `ctrl+←` and `ctrl+→`.
+- `sipx bench`: the ladder shows the addresses of both sides, and the messages are
+  coloured. Runs kept by an earlier version have no addresses.
+- `sipx run --json` and `sipx send --json`: `local` and `remote` in each message.
+
 ## 5.0.10 - 2026-12-23
 
 ### Fixed

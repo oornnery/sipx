@@ -14,6 +14,7 @@ RFCs observed:
 from __future__ import annotations
 
 import contextlib
+import inspect
 import socket
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -25,6 +26,7 @@ from sipx.core.message.framing import PING
 from sipx.core.message.headers import Headers, Via
 from sipx.core.message.uri import TEL_DOMAIN, URI, NameAddress, TelURI, tel_to_sip
 from sipx.core.transaction import server_key
+from sipx.trace import ENDS
 from sipx.transport import (
     DEFAULT_PORT,
     DEFAULT_TLS_PORT,
@@ -39,6 +41,7 @@ from sipx.transport.base import resolve_all
 
 if TYPE_CHECKING:
     from sipx.agent import AsyncUserAgent
+    from sipx.settings import HookEvent
 
 _MAPPED_KEPT = 64  # connections whose address behind a NAT is remembered
 
@@ -216,6 +219,34 @@ class Routing:
         bound = self._transport.local_address[0]
         family = socket.AF_INET6 if ":" in bound else socket.AF_INET
         return await resolve(host, port, family)
+
+    async def _emit(
+        self: AsyncUserAgent,
+        event: HookEvent,
+        message: Request | Response,
+        remote: Address,
+    ) -> None:
+        """Run the hooks of ``event``, with :data:`~sipx.trace.ENDS` set."""
+        if not (hooks := self.event_hooks[event]):
+            return
+        token = ENDS.set((self._near(remote), remote))
+        try:
+            for hook in hooks:
+                result = hook(message)
+                if inspect.isawaitable(result):
+                    await result
+        finally:
+            ENDS.reset(token)
+
+    def _near(self: AsyncUserAgent, remote: Address) -> Address | None:
+        """This side's own address towards ``remote``, whatever a NAT makes of it."""
+        if isinstance(self._transport, TCPTransport):
+            return self._transport.connected_from(remote)
+        try:
+            host, port = self.transport.local_address
+        except TransportError:  # closed while the message was on its way
+            return None
+        return route_source(remote[0]) if host in ("0.0.0.0", "::") else host, port
 
     def _public_address(self: AsyncUserAgent, remote: Address | None = None) -> Address:
         settings = self.settings

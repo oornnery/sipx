@@ -109,6 +109,8 @@ async def test_run_prints_each_message_and_result(capsys) -> None:
     assert sent["text"].startswith("OPTIONS sip:127.0.0.1")
     assert received["text"].startswith("SIP/2.0 200") and not received["sent"]
     assert received["at"] >= sent["at"]
+    assert sent["remote"] == received["remote"] == f"127.0.0.1:{port}"
+    assert sent["local"] == received["local"] != sent["remote"]
     assert not result["passed"] and result["printed"] == ["asking"]
     assert "assert result.status_code == 603" in result["failure"]
     assert "runs" not in os.listdir()

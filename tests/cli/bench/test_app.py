@@ -161,3 +161,49 @@ def test_an_empty_folder(tmp_path) -> None:
 async def test_bench_needs_a_terminal(tmp_path, capsys) -> None:
     assert main(["bench", str(tmp_path)]) == 1
     assert "needs a terminal" in capsys.readouterr().err
+
+
+def test_vi_mode(root) -> None:
+    file = root / "scenarios/first.py"
+    screen = opened(root).press("f4", "tab")  # tab goes on, and writes nothing
+    assert not screen.model.dirty
+    screen.press("shift+tab", "i").type("# x").press("esc").type(":w").press("enter")
+    assert file.read_text() == f"# x{FILE}"
+    screen.press("i").type("y").press("esc").type(":q").press("enter")
+    assert screen.toasts[-1:] == ["not saved: :wq saves, :q! discards"]
+    screen.press("f4")
+    assert not screen.model.vi and "y" in screen.model.editor.text.partition("\n")[0]
+    assert screen.model.dirty
+
+
+@pytest.mark.parametrize(("command", "kept"), [(":q!", False), (":wq", True)])
+def test_vi_quits(root, command: str, kept: bool) -> None:
+    screen = Tester(app(root, vi=True), (130, 34), cmds=True).press("down", "enter")
+    screen.press("i").type("# x").press("esc").type(command).press("enter")
+    assert not screen.running
+    assert (root / "scenarios/first.py").read_text().startswith("# x") is kept
+
+
+@pytest.mark.parametrize("size", [(130, 34), (80, 24)])
+def test_the_panels_change_width(root, size) -> None:
+    screen = Tester(app(root), size, cmds=True)
+    before = screen.screen().splitlines()[1].index("editor")
+    screen.press("ctrl+right", "ctrl+right")
+    after = screen.screen().splitlines()[1].index("editor")
+    assert after > before
+
+
+@pytest.mark.parametrize("size", [(130, 34), (80, 24)])
+def test_the_ladder_has_the_addresses_and_colours(root, size) -> None:
+    file = Path(__file__).parents[3] / "examples/scenarios/calls.py"
+    (root / "scenarios/first.py").write_text(file.read_text("utf-8"), "utf-8")
+    screen = opened(root, size).press("f5", "f3")
+    row = screen.model.messages.current
+    assert row.local.startswith("127.0.0.1:") and row.remote.startswith("127.0.0.1:")
+    assert row.local != row.remote
+    assert row.local in screen.screen() and row.remote in screen.screen()
+    screen.press(*["ctrl+right"] * 20)
+    while screen.focus != ("tree",):
+        screen.press("tab")
+    screen.press(*["ctrl+right"] * 20)  # no room left for the ladder
+    screen.press("f2", "f3", *["ctrl+right"] * 20).resize(30, 20).screen()
