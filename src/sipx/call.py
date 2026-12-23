@@ -520,7 +520,8 @@ class IncomingCall:
             ParseError: the session refused the offer, the call got ``488``;
                 or refused the ACK's answer, the call got BYE.
             SipTimeoutError: no ACK came for a late-offer 200.
-            TransactionError: already answered, or the caller cancelled.
+            TransactionError: already answered, the caller cancelled, or the
+                200 was not sent (a hook raised).
         """
         session = None if isinstance(sdp, bytes | str) else sdp
         body = sdp if isinstance(sdp, bytes | str) else b""
@@ -545,7 +546,11 @@ class IncomingCall:
         try:
             call = await self.respond(response)
             if call is None:
-                raise TransactionError("the caller cancelled the call")
+                raise TransactionError(
+                    "the caller cancelled the call"
+                    if self.cancelled
+                    else "the 200 was not sent"
+                )
             call._on_offer, call.media = on_offer, session
             if late:
                 try:

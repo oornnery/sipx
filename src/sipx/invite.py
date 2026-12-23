@@ -616,26 +616,35 @@ class Calls:
     def _grant_timer(
         self: AsyncUserAgent, request: Request, response: Response, dialog: Dialog
     ) -> None:
-        """Put the session timer in our 2xx to an INVITE or UPDATE and run it."""
+        """Put the session timer in our 2xx to an INVITE or UPDATE."""
         if not self._times(request, dialog.id):
             return
         wanted = self.settings.session_expires
+        if session_timer.SessionExpires.of(response) is not None:
+            return
+        if wanted is None and session_timer.SessionExpires.of(request) is None:
+            return  # nothing proposed, nothing to run
+        decided = session_timer.negotiate(
+            request,
+            wanted=wanted or self.settings.min_se,
+            minimum=self.settings.min_se,
+        )
+        if isinstance(decided, int):
+            return
+        response.headers.add("Session-Expires", str(decided))
+        if session_timer.supports_timer(request):
+            response.headers.add("Require", session_timer.OPTION_TAG)
+
+    def _run_granted_timer(
+        self: AsyncUserAgent, request: Request, response: Response, dialog: Dialog
+    ) -> None:
+        """Run the session timer our 2xx granted, or stop the one before it."""
+        if not self._times(request, dialog.id):
+            return
         granted = session_timer.SessionExpires.of(response)
         if granted is None:
-            if wanted is None and session_timer.SessionExpires.of(request) is None:
-                self._stop_timer(dialog.id)  # nothing proposed, nothing to run
-                return
-            decided = session_timer.negotiate(
-                request,
-                wanted=wanted or self.settings.min_se,
-                minimum=self.settings.min_se,
-            )
-            if isinstance(decided, int):
-                return
-            granted = decided
-            response.headers.add("Session-Expires", str(granted))
-            if session_timer.supports_timer(request):
-                response.headers.add("Require", session_timer.OPTION_TAG)
+            self._stop_timer(dialog.id)
+            return
         update = _allows(request, "UPDATE")
         self._start_timer(dialog, granted.delta, granted.refresher != "uac", update)
 

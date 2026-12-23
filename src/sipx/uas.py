@@ -307,7 +307,6 @@ class Uas:
             response = Response.for_request(request, 400)
         except Exception as exc:  # noqa: BLE001 - answered with 500, re-raised below
             response, error = Response.for_request(request, 500), exc
-        incoming = self._incoming.pop(key, None)  # an on_call IncomingCall
         sent = None
         try:
             if tx.state in ("trying", "proceeding"):
@@ -317,6 +316,7 @@ class Uas:
             if tx.state in ("trying", "proceeding"):
                 timers.cancel()  # a hook raised: no final, so no timer ends it
                 forget()
+            incoming = self._incoming.pop(key, None)  # an on_call IncomingCall
             if incoming is not None:
                 incoming._done(sent)
             replaced = self._replacing.pop(key, None)
@@ -327,22 +327,48 @@ class Uas:
 
     async def _send_final(
         self: AsyncUserAgent, request: Request, response: Response, exchange: _Exchange
-    ) -> Response:
-        """Send the handler's final ``response`` and return it as sent."""
-        loop = asyncio.get_running_loop()
+    ) -> Response | None:
+        """Send the handler's final ``response`` and return it as sent.
+
+        ``None`` when a CANCEL got its 487 out while the hook ran. When the
+        hook raises on the answer to an INVITE, the caller gets 500; a BYE
+        while it runs turns the 2xx to a re-INVITE into 487.
+        """
         tx = exchange.tx
         with contextlib.suppress(ParseError):  # a To that cannot be read stays as is
             response = _reply(request, response, new_tag())
         response = _with_received(response, request, exchange.source)
-        if request.method == "INVITE":
-            self._uas_rseq.pop(request.call_id, None)
-            if response.is_success:
-                self._accept_invite(request, response, exchange)
-            else:
+        invite = request.method == "INVITE"
+        dialog = None
+        if invite and response.is_success:
+            dialog = self._complete_2xx(request, response)
+        error: Exception | None = None
+        try:
+            await self._emit("outgoing_response", response)
+        except Exception as exc:
+            if not invite:  # the client times out; an INVITE would ring on
+                raise
+            to, error, dialog = response.headers["To"], exc, None
+            response = Response.for_request(request, 500)
+            response.headers.replace("To", to)
+            response = _with_received(response, request, exchange.source)
+        sent = None
+        if tx.state in ("trying", "proceeding"):
+            if dialog is not None and dialog.state == "terminated":
+                # A BYE ended the dialog of this re-INVITE meanwhile (§15.1.2).
+                ended = Response.for_request(request, 487)
+                return await self._send_final(request, ended, exchange)
+            # No await until the dialog is stored: a CANCEL would come between.
+            actions = tx.respond(response, asyncio.get_running_loop().time())
+            if dialog is not None:
+                self._accept_invite(request, response, exchange, dialog)
+            elif invite:
                 self._drop_early(request.call_id)
-        await self._emit("outgoing_response", response)
-        await self._perform(exchange, tx.respond(response, loop.time()))
-        return response
+            await self._perform(exchange, actions)
+            sent = response
+        if error is not None:
+            raise error
+        return sent
 
     def _drop_early(self: AsyncUserAgent, call_id: str) -> None:
         """Forget the early dialogs a declined INVITE's reliable 1xx made."""
@@ -542,6 +568,7 @@ class Uas:
                 response.headers.add("Contact", self._contact(dialog.local.to_wire()))
             if request.method == "UPDATE":
                 self._grant_timer(request, response, dialog)
+                self._run_granted_timer(request, response, dialog)
                 if _is_sdp(response):
                     self._sdp[dialog.id] = response.body
         return response
@@ -689,9 +716,10 @@ class Uas:
                 incoming._cancel(terminated, cancel.headers.get("Reason", "CANCEL"))
         return Response.for_request(cancel, 200)
 
-    def _accept_invite(
-        self: AsyncUserAgent, request: Request, response: Response, exchange: _Exchange
-    ) -> None:
+    def _complete_2xx(
+        self: AsyncUserAgent, request: Request, response: Response
+    ) -> Dialog | None:
+        """Add what our 2xx to an INVITE needs; return its dialog, not stored yet."""
         if "Contact" not in response.headers:
             response.headers.add(
                 "Contact", self._contact(response.to_address.to_wire())
@@ -703,17 +731,28 @@ class Uas:
             try:
                 dialog = Dialog.from_uas(request, response)
             except DialogError:
-                return
-        dialog.confirm()
-        self.dialogs[dialog.id] = dialog
+                return None
         if "Allow" not in response.headers:
             response.headers.add("Allow", self._allow())
         packages = self.settings.info_packages
         if packages and "Recv-Info" not in response.headers:
             response.headers.add("Recv-Info", ", ".join(sorted(packages)))
+        self._grant_timer(request, response, dialog)
+        return dialog
+
+    def _accept_invite(
+        self: AsyncUserAgent,
+        request: Request,
+        response: Response,
+        exchange: _Exchange,
+        dialog: Dialog,
+    ) -> None:
+        """Store the dialog of a 2xx the transaction took, and see it through."""
+        self._uas_rseq.pop(request.call_id, None)
+        self.dialogs[dialog.id] = dialog
         if _is_sdp(response):
             self._sdp[dialog.id] = response.body
-        self._grant_timer(request, response, dialog)
+        self._run_granted_timer(request, response, dialog)
         # The UAS core retransmits a 2xx until the ACK arrives (§13.3.1.4).
         self.spawn(self._retransmit_2xx(response, exchange.remote, dialog))
 

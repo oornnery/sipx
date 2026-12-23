@@ -8,7 +8,14 @@ import contextlib
 
 import pytest
 
-from sipx import AsyncUserAgent, IncomingCall, Request, Response, TransportError
+from sipx import (
+    AsyncUserAgent,
+    IncomingCall,
+    Request,
+    Response,
+    TransactionError,
+    TransportError,
+)
 from sipx.core.message import parse_message
 from sipx.core.sdp import create_audio_offer
 
@@ -176,3 +183,80 @@ async def test_each_2xx_waits_for_its_own_ack() -> None:
         await asyncio.sleep(0.8)  # 64*T1 is 0.64 s
         assert peer.requests() == []  # no BYE
         assert [d.state for d in ua.dialogs.values()] == ["confirmed"]
+
+
+async def test_a_cancel_during_the_hook_on_the_200_wins() -> None:
+    answering, go_on = asyncio.Event(), asyncio.Event()
+
+    async def slow(response: Response) -> None:
+        if response.status_code == 200 and response.cseq.method == "INVITE":
+            answering.set()
+            await go_on.wait()
+
+    async with agent(event_hooks={"outgoing_response": [slow]}) as (peer, ua):
+        result = asyncio.get_running_loop().create_future()
+
+        @ua.on_call
+        async def incoming(call: IncomingCall) -> None:
+            with pytest.raises(TransactionError, match="cancelled"):
+                await call.answer(SDP)
+            result.set_result(call)
+
+        peer.request(ua, "INVITE", 1, branch="same", body=SDP)
+        await asyncio.wait_for(answering.wait(), 2)
+        peer.request(ua, "CANCEL", 1, branch="same")
+        await peer.next(487)
+        go_on.set()
+        call = await asyncio.wait_for(result, 2)
+        assert call.cancelled
+        assert call.report.status_code == 487
+        assert ua.dialogs == {}
+        assert peer.finals() == [487]
+
+
+async def test_a_bye_during_the_hook_on_a_200_leaves_no_dialog() -> None:
+    answering, go_on = asyncio.Event(), asyncio.Event()
+
+    async def slow(response: Response) -> None:
+        if response.status_code == 200 and str(response.cseq) == "2 INVITE":
+            answering.set()
+            await go_on.wait()
+
+    async with agent(event_hooks={"outgoing_response": [slow]}) as (peer, ua):
+
+        @ua.on_call
+        async def incoming(call: IncomingCall) -> None:
+            await (await call.answer(SDP)).wait()
+
+        peer.request(ua, "INVITE", 1, body=SDP)
+        to = (await peer.next(200)).headers["To"]
+        peer.request(ua, "ACK", 1, to=to)
+        peer.request(ua, "INVITE", 2, to=to, body=SDP)
+        await asyncio.wait_for(answering.wait(), 2)
+        peer.request(ua, "BYE", 3, to=to)
+        await peer.next(200)
+        go_on.set()
+        await peer.next(487)
+        assert peer.finals(2) == [487]
+        assert ua.dialogs == ua._sdp == {}
+
+
+async def test_a_hook_that_raises_on_the_200_refuses_the_call() -> None:
+    def broken(response: Response) -> None:
+        if response.status_code == 200:
+            raise KeyError("a bug in the application")
+
+    async with agent(event_hooks={"outgoing_response": [broken]}) as (peer, ua):
+        result = asyncio.get_running_loop().create_future()
+
+        @ua.on_call
+        async def incoming(call: IncomingCall) -> None:
+            with pytest.raises(TransactionError, match="not sent"):
+                await call.answer(SDP)
+            result.set_result(call.to_tag)
+
+        peer.request(ua, "INVITE", 1, body=SDP)
+        refused = await peer.next(500)
+        assert refused.to_tag == await asyncio.wait_for(result, 2)
+        assert ua.dialogs == {}
+        assert peer.finals() == [500]
