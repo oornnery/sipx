@@ -320,6 +320,33 @@ async def test_a_bye_during_the_hook_on_a_200_leaves_no_dialog() -> None:
         assert ua.dialogs == ua._sdp == {}
 
 
+@pytest.mark.parametrize("method", ["INVITE", "UPDATE"])
+async def test_a_bye_during_on_offer_leaves_no_dialog(method: str) -> None:
+    asked, go_on = asyncio.Event(), asyncio.Event()
+
+    async def slow(offer: bytes) -> bytes:
+        asked.set()
+        await go_on.wait()
+        return SDP
+
+    async with agent() as (peer, ua):
+
+        @ua.on_call
+        async def incoming(call: IncomingCall) -> None:
+            await (await call.answer(SDP, on_offer=slow)).wait()
+
+        peer.request(ua, "INVITE", 1, body=SDP)
+        to = (await peer.next(200)).headers["To"]
+        peer.request(ua, "ACK", 1, to=to)
+        peer.request(ua, method, 2, to=to, body=SDP)
+        await asyncio.wait_for(asked.wait(), 2)
+        peer.request(ua, "BYE", 3, to=to)
+        await peer.next(200)
+        go_on.set()
+        assert (await peer.next(487)).cseq.method == method
+        assert ua.dialogs == ua._sdp == {}
+
+
 async def test_a_hook_that_raises_on_the_200_refuses_the_call() -> None:
     def broken(response: Response) -> None:
         if response.status_code == 200:

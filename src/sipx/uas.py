@@ -569,6 +569,8 @@ class Uas:
                 response = self._default_answer(request, dialog)
         finally:
             self._answering.discard(dialog.id)
+        if dialog.state == "terminated":  # a BYE came meanwhile (§15.1.2)
+            return Response.for_request(request, 487)
         if response.is_success:
             if "Contact" not in response.headers:
                 response.headers.add("Contact", self._contact(dialog.local.to_wire()))
