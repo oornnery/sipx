@@ -200,10 +200,15 @@ class Routing:
         host = target.get_parameter("maddr") or target.host
         port = target.port or DEFAULT_PORT
         if isinstance(self._transport, TCPTransport):
-            *others, last = await resolve_all(host, port)
+            transport = self._transport
+            # Where we are connected first: a dead address can take seconds.
+            *others, last = sorted(
+                await resolve_all(host, port),
+                key=lambda address: transport.connected_from(address) is None,
+            )
             for address in others:
                 with contextlib.suppress(TransportError):
-                    await self._transport.connect(address)
+                    await transport.connect(address)
                     return address
             return last  # sending to it connects, and reports a failure
         if self._transport is None:

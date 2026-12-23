@@ -100,6 +100,7 @@ async def test_a_server_without_tls_fails_and_a_silent_one_times_out(
                 await client.send(MESSAGE, ("localhost", silent.local_address[1]))
 
         async def plain(reader, writer) -> None:
+            await reader.read(65536)  # closing with it unread resets on Windows
             writer.write(b"SIP/2.0 400 Bad Request\r\n\r\n")
             writer.close()
 

@@ -106,6 +106,27 @@ async def test_tcp_tries_the_next_address_when_one_fails(monkeypatch) -> None:
     await options_by_name(monkeypatch, "tcp")  # nothing listens on ::1
 
 
+async def test_tcp_keeps_to_the_address_that_answered(monkeypatch) -> None:
+    dual_stack(monkeypatch, asyncio.get_running_loop())
+    async with (
+        AsyncUserAgent(transport="tcp", local_address=LOCAL) as server,
+        AsyncUserAgent(transport="tcp", local_address=None) as ua,
+    ):
+        server.on("OPTIONS")(answer)
+        dialled: list[str] = []
+        dial = ua.transport._dial
+
+        async def counted(remote):
+            dialled.append(remote[0])
+            return await dial(remote)
+
+        monkeypatch.setattr(ua.transport, "_dial", counted)
+        uri = f"sip:dual.test:{server.transport.local_address[1]}"
+        for _ in range(3):
+            assert (await ua.options(uri)).is_success
+    assert dialled == ["::1", "127.0.0.1"]
+
+
 async def test_a_message_answers_a_tel_caller_through_our_domain() -> None:
     received = asyncio.get_running_loop().create_future()
     async with AsyncUserAgent(local_address=LOCAL) as registrar:
