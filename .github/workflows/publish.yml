@@ -16,9 +16,9 @@ jobs:
     environment: pypi
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
@@ -31,14 +31,14 @@ jobs:
       - name: Verify tag matches package version
         run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
 
-      - name: Format check
-        run: uv run ruff format --check .
+      - name: Format and lint
+        run: uv run task lint
 
-      - name: Lint
-        run: uv run ruff check .
+      - name: Types
+        run: uv run task types
 
-      - name: Type check
-        run: uv run ty check src
+      - name: Security
+        run: uv run task sec
 
       - name: Test
         run: uv run pytest

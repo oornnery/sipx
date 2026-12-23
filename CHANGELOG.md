@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 5.0.7 - 2026-12-23
+
+### Added
+
+- Python 3.15: the tests run on it too, on Linux and Windows.
+
+### Changed
+
+- `uv run task check` also runs `rumdl` on the Markdown, `bandit` on the code and
+  `pip-audit` on the dependencies.
+
 ## 5.0.6 - 2026-12-23
 
 ### Added

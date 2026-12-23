@@ -6,12 +6,13 @@
 | --- | --- | --- |
 | `ruff format --check .` | formatting | pass |
 | `ruff check .` | lint | pass |
-| `uv run task check` | lint, format, types, tests (v5) | pass |
+| `uv run task check` | ruff, rumdl, ty, bandit, pip-audit, tests (v5) | pass |
 
 ## Latest Results
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-23 | `task lint`, `types`, `sec`, pytest in four parts (5.0.7) | pass | 918 tests on 3.14; 836 of them (agent, cli, core, transport) also on 3.15 |
 | 2026-12-23 | ruff, ty, pytest in four parts (5.0.6) | pass | 918 tests; `sipx run` with passing and failing scenarios on loopback, plain and in a pseudo-terminal |
 | 2026-12-23 | ruff, ty, pytest in four parts (5.0.5) | pass | 893 tests; `sipx call` driven in a pseudo-terminal, 84 and 130 columns, against an agent on loopback |
 | 2026-12-23 | ruff, ty, pytest in four parts (5.0.4) | pass | 890 tests; `sipx answer`, `call` and `options` of the skill against each other on loopback |

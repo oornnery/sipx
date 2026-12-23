@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
-from xml.etree import ElementTree
+from xml.etree import ElementTree  # nosec B405 # expat parses, and refuses DOCTYPE
 from xml.parsers import expat
 
 from sipx.core.errors import LimitError, ParseError

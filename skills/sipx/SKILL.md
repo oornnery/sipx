@@ -15,7 +15,7 @@ The library is experimental and its API changes between versions. Never guess a 
 python -c "import sipx; print(sipx.__version__); help(sipx.AsyncUserAgent.call)"
 ```
 
-This page is for 5.0.6, the first with `sipx run`. Before 5.0.2 the command has no `answer`, `watch`, `send`, `--ladder` or `--json`, and
+This page is for 5.0.7. `sipx run` came in 5.0.6. Before 5.0.2 the command has no `answer`, `watch`, `send`, `--ladder` or `--json`, and
 before 5.0.3 there is no TLS.
 
 Pick by the job:
@@ -141,7 +141,7 @@ async def test_call_reaches_the_peer() -> None:
 
 ## Rules
 
-**Lifetime**
+### Lifetime
 
 - Open everything with `async with`: the agent, `RtpSession`, `call`, `register`, `subscribe`, `publish`. Leaving
   the block hangs up, unregisters or unsubscribes.
@@ -149,7 +149,7 @@ async def test_call_reaches_the_peer() -> None:
 - Run background work with `ua.spawn(...)`. The agent keeps the task and cancels it on close.
 - One agent per account. It places and answers any number of calls; each call needs its own `RtpSession`.
 
-**Results**
+### Results
 
 - `call`, `register`, `subscribe`, `publish` and `refer` raise `StatusError` when refused. `options`, `message` and
   `request` return the response whatever its status: check `response.is_success`, or call
@@ -160,7 +160,7 @@ async def test_call_reaches_the_peer() -> None:
 - An `on_call` handler that returns without answering gives the caller `480`; one that raises gives `500`.
 - An `ua.on("MESSAGE")` handler returns a status, `(status, reason)`, a `Response`, or `None` for `200`.
 
-**Media**
+### Media
 
 - PCM is 8 kHz, 16-bit, mono, as `bytes`: 16000 bytes are one second. Convert any other WAV first.
 - The codecs are PCMU and PCMA. There is no Opus and no SRTP.
@@ -168,7 +168,7 @@ async def test_call_reaches_the_peer() -> None:
   it as INFO; use it only when the server asks for that. `call.receive_dtmf` reads both.
 - Read audio with `async for frame in rtp.audio(seconds)`. `frame.concealed` marks a lost packet.
 
-**Network**
+### Network
 
 - `aor` is the address of the account. `register()` with no argument uses its domain.
 - `transport="tls"` uses port 5061 and always checks the certificate against the host in the URI. For a private
@@ -176,7 +176,7 @@ async def test_call_reaches_the_peer() -> None:
 - Behind NAT, use `register(keepalive=25)`. With a fixed public address, also set `public_address=(host, port)`.
 - A server that needs a fixed next hop: `outbound_proxy="sip:proxy.example;lr"`.
 
-**Secrets**
+### Secrets
 
 - Read the password from the environment, never from the source.
 - Print messages with `redact(message)`, which masks the credentials.

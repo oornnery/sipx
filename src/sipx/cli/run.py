@@ -342,7 +342,7 @@ def _named(node: ast.AST, names: dict[str, Any]) -> list[str]:
     if isinstance(node, ast.Name | ast.Attribute) and isinstance(root, ast.Name):
         text = ast.unparse(node)
         try:
-            value = eval(text, {"__builtins__": {}}, names)  # noqa: S307 # nosec B307 - only names and attributes of the user's own file
+            value = eval(text, {"__builtins__": {}}, names)  # noqa: S307 # nosec B307 # only names and attributes of the user's own file
         except Exception:  # noqa: BLE001 - a property may raise; the assert is shown anyway
             return []
         return [] if callable(value) else [clean(f"{text} = {value!r}")]

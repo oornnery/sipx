@@ -87,26 +87,26 @@ the docstrings: `help(sipx.Call.reinvite)`.
 
 From `sipx.rtp`: `RtpSession(local=("0.0.0.0", 0), remote=None, *, codec="PCMU", ptime=20, jitter_depth=3, ...)`.
 
-| Member                                      | What it does                                                     |
-| ------------------------------------------- | ---------------------------------------------------------------- |
-| `play(pcm)`                                 | send PCM at real-time pace                                       |
-| `audio(seconds=None)`                       | `async for` over `AudioFrame`: `.pcm`, `.sample_rate`, `.concealed` |
-| `receive_audio(timeout=None)`               | one `AudioFrame`                                                 |
-| `send_dtmf(digit, duration=160)`            | one digit, RFC 4733                                              |
-| `receive_dtmf(timeout=None)`                | one digit; in a call prefer `call.receive_dtmf`                  |
-| `echo(*, raw=False)`                        | send back what arrives, until the session closes                 |
-| `send_audio(pcm)`, `send_packet(pt, data)`  | one packet now                                                   |
-| `on_packet`                                 | set it to a function that gets every packet received             |
-| `sent_packets`, `stats`                     | counters: `stats.received`, `stats.lost`, `stats.jitter_ms`      |
-| `peer_report`, `round_trip`                 | what the peer reported by RTCP                                   |
+| Member                                     | What it does                                                        |
+| ------------------------------------------ | ------------------------------------------------------------------- |
+| `play(pcm)`                                | send PCM at real-time pace                                          |
+| `audio(seconds=None)`                      | `async for` over `AudioFrame`: `.pcm`, `.sample_rate`, `.concealed` |
+| `receive_audio(timeout=None)`              | one `AudioFrame`                                                    |
+| `send_dtmf(digit, duration=160)`           | one digit, RFC 4733                                                 |
+| `receive_dtmf(timeout=None)`               | one digit; in a call prefer `call.receive_dtmf`                     |
+| `echo(*, raw=False)`                       | send back what arrives, until the session closes                    |
+| `send_audio(pcm)`, `send_packet(pt, data)` | one packet now                                                      |
+| `on_packet`                                | set it to a function that gets every packet received                |
+| `sent_packets`, `stats`                    | counters: `stats.received`, `stats.lost`, `stats.jitter_ms`         |
+| `peer_report`, `round_trip`                | what the peer reported by RTCP                                      |
 
 ## Registration, Subscription, Publication
 
-| Member                                                         | What it does                                      |
-| -------------------------------------------------------------- | ------------------------------------------------- |
-| `Registration`: `expires`, `active`, `error`, `on_change`, `close()` | `on_change` is a decorator, called after each refresh |
-| `Subscription`: `async for`, `receive(timeout)`, `state`, `terminated`, `unsubscribe()` | each item is the NOTIFY `Request` |
-| `Publication`: `expires`, `etag`, `error`, `update(body)`, `close()` | `update` publishes a new state              |
+| Member                                                                                  | What it does                                          |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `Registration`: `expires`, `active`, `error`, `on_change`, `close()`                    | `on_change` is a decorator, called after each refresh |
+| `Subscription`: `async for`, `receive(timeout)`, `state`, `terminated`, `unsubscribe()` | each item is the NOTIFY `Request`                     |
+| `Publication`: `expires`, `etag`, `error`, `update(body)`, `close()`                    | `update` publishes a new state                        |
 
 Bodies: `parse_pidf`, `Presence` and `PresenceTuple` in `sipx.core.ext.presence`; `parse_dialog_info` in
 `sipx.core.ext.dialoginfo`.

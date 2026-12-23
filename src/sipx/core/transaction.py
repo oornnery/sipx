@@ -407,7 +407,7 @@ class ServerTransactionMachine(_Transaction):
         match name:
             case "G":
                 self._start("G", min(interval * 2, self.t2), now)
-                assert self.last_response is not None  # noqa: S101 - G runs only after a response
+                assert self.last_response is not None  # noqa: S101 # nosec B101 # G runs only after a response
                 return [Send(self.last_response)]
             case "H":
                 self._terminate()
