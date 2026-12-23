@@ -2,7 +2,7 @@
 
 ## Current Objective
 
-`sipx` **4.0.0** is on PyPI. Release pipeline is automated: CI on `master` → published GitHub release → PyPI publish (root `sipx` only). API rename complete: `AuthDigest` + `Settings` (deprecated `AuthFlow`/`ClientConfig` aliases). Block `3.7.0` fixed hostname response correlation; added `cancel.py`, CLI `--no-rport`/`--no-retransmit`, FastAPI `/sip/invite` + `/sip/cancel`. P0/P1/P2 RFC hardening complete.
+`sipx` is being rebuilt as **5.0.0** on `dev`: one package, a sans-I/O core in `src/sipx/core` and an async user agent on top, ported and cut down from an unpublished v5 line. Plan and order: `TODO.md` and the `v5` milestone (issues 7-28, bugs 30-49). Done and pending per block: `TODO.md` and `CHANGELOG.md`. Release: #22. Everything below describes 4.0.0.
 
 ## Sources Read
 

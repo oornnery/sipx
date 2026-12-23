@@ -1,0 +1,16 @@
+# Interop lab: docs/interop.md. Host networking (Linux) keeps SIP and RTP
+# addresses the same inside and outside the containers.
+services:
+  asterisk:
+    build: docker/asterisk
+    network_mode: host
+    environment:
+      LAB_PASSWORD_1001: ${LAB_PASSWORD_1001:-}
+      LAB_PASSWORD_1002: ${LAB_PASSWORD_1002:-}
+
+  sipp:
+    build: docker/sipp
+    network_mode: host
+    profiles: [sipp]
+    volumes:
+      - ./docker/sipp:/scenarios:ro

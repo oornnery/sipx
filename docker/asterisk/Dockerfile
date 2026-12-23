@@ -1,5 +1,7 @@
-FROM asterisk:22
+FROM andrius/asterisk:22
 
 COPY config/ /etc/asterisk/
+COPY --chmod=755 entrypoint.sh /usr/local/bin/lab-entrypoint.sh
 
-EXPOSE 5060/udp 8088/tcp 10000-10020/udp
+ENTRYPOINT ["/usr/local/bin/lab-entrypoint.sh"]
+CMD ["asterisk", "-f", "-vvv", "-U", "asterisk", "-p"]

@@ -1,5 +1,172 @@
 # CHANGELOG
 
+## 5.0.0 - 2026-12-23
+
+A rebuild. The API of 4.0.0 is gone: [docs/migration.md](docs/migration.md).
+The changes below are relative to 4.0.0.
+
+### Added
+
+- `AsyncUserAgent`, client and server on one socket: registrations that refresh
+  themselves, calls in both directions, hold and resume, PRACK, session timers,
+  SUBSCRIBE/NOTIFY, PUBLISH, REFER, Replaces.
+- `sipx.rtp.RtpSession`: G.711, DTMF (RFC 4733), RTCP, following re-INVITEs.
+- A call report, `redact()` for SIP traces, presence and BLF bodies.
+- Examples, an Asterisk and SIPp lab, a `lint`, `test` and `publish` workflow
+  each, tests on Linux and Windows.
+
+### Changed
+
+- The protocol is a sans-I/O layer in `sipx.core`; sockets are in
+  `sipx.transport`.
+- Requires Python 3.14, no runtime dependency.
+- The `sipx` command is part of the package: `register`, `options`, `message`,
+  `call`.
+- PyPI publishing runs only on a pushed `v*` tag; no release is created
+  automatically.
+
+### Removed
+
+- TLS, DNS SRV, the bundled apps and `sipx.examples`, PyAudio helpers, the
+  message builder and summary helpers.
+
+### Fixed
+
+- The agent answers in-dialog requests (BYE, re-INVITE, UPDATE) itself.
+- No packet stops the receive loop, and what a peer can make it hold is bounded
+  by `Limits`.
+
+### By development version
+
+- `5.0.0`: what crosses, and what restarts.
+  - A CANCEL or BYE that arrives while a hook or handler runs gets its answer
+    at once: the INVITE ends with `487`, the call handler is told, a cancelled
+    re-INVITE leaves the media where it was. A BYE on a call still ringing ends
+    it.
+  - A reliable provisional ends as soon as its INVITE does; a second copy of an
+    INVITE no longer drops the early dialog of the first; a late ACK does not
+    undo a newer offer.
+  - Reliable provisionals number their RSeq per INVITE, not per Call-ID.
+  - The To of a new request keeps the parameters of the target URI, such as
+    the `phone-context` of a `tel:` number.
+  - Audio and DTMF go on when the peer restarts its RTP numbering or clock
+    slightly behind.
+  - A `tel:` number can be a target, and a `tel:` caller can be answered with
+    `message()`: it goes to the domain of `aor`, or to `outbound_proxy`.
+  - A silent notifier ends a subscription at its expiry; an `on_change` handler
+    that raises `CancelledError` no longer stops the refreshes.
+- `5.0.0`: fixes of issues 30 to 49.
+  - Calls: `call()` that raises ends its INVITE; a 200 that was not sent
+    creates no call; a re-INVITE or BYE that crosses the ACK, a CANCEL or
+    another re-INVITE is answered correctly; `bye()` right after answering
+    waits for the ACK; `wait()` returns when the agent closes.
+  - Hold: a session-level direction counts, and our hold lasts until
+    `resume()`. New: `SessionDescription.direction_for()`,
+    `answer_update(holding=)`, `Dialog.holding`.
+  - Registrations and subscriptions: an `on_change` handler that raises is
+    logged and one that closes the registration works; a failed refresh is
+    tried again until the expiry; a CSeq is never reused.
+  - Media: every agreed codec is decoded (new: `NegotiatedAudio.codecs`);
+    `send_dtmf()` neither repeats nor loses digits; a late DTMF packet repeats
+    nothing; `RtpSession.receive_dtmf()` raises `TransportError` once closed.
+  - Transport: a TCP peer that does not read, floods pings or closes at once
+    no longer blocks or breaks the agent; a lone CRLF keeps the connection;
+    over TCP every address of a host name is tried and the Contact has the
+    listening port.
+  - Messages and Digest: `tel:` addresses and white space in From and To are
+    accepted; a rejected password is not sent again; the ACK carries the
+    credentials of its INVITE; the session timer respects `Min-SE`.
+- `5.0.0`: the 487 that answers a cancelled INVITE reaches the
+  `outgoing_response` hook, like every other response.
+- `5.0.0.dev26`: `Registration.close()` during a refresh waits for it, so
+  the binding is always removed.
+- `5.0.0.dev25`: on Windows a UDP send error no longer breaks the transport
+  (there is no error queue to read there).
+- `5.0.0.dev24`: README, migration guide and RFC table rewritten for v5;
+  `SPEC.md`, `DESIGN.md` and `FORMAT.md`, which described 4.0.0, removed; new
+  `lint`, `test` and `publish` workflows.
+- `5.0.0.dev23`: `examples/` (register, options, message, call, answer,
+  presence, transfer, trace, soundcard, loopback), the `sipx` command
+  (`register`, `options`, `message`, `call`) and an interop lab with Asterisk
+  and SIPp (`compose.yml`, `docs/interop.md`).
+- `5.0.0.dev22`: `sipx.core.ext.identity` documents how to send identity and
+  privacy headers on a call and how the callee reads them.
+- `5.0.0.dev21`: documented that Replaces takes over confirmed calls only; an
+  INVITE naming an early dialog is answered `481`.
+- `5.0.0.dev20`: `ua.publish()` keeps event state published (RFC 3903);
+  `ua.notify()` sends the NOTIFYs of a SUBSCRIBE an `on("SUBSCRIBE")` handler
+  accepted, whose 2xx now carries Expires and Contact.
+- `5.0.0.dev19`: `sipx.redact()` gives a message's text with its credentials
+  masked, to print from an event hook; a retransmitted ACK no longer reaches
+  the `incoming_request` hooks.
+- `5.0.0.dev18`: a `CallReport` says how a call went (status, times, duration,
+  who ended it): `Call.report` and `await call.wait()`, `IncomingCall.report`
+  when refused or cancelled, `error.report` when `ua.call()` fails.
+- `5.0.0.dev17`: one `AsyncUserAgent` per account runs side by side in one
+  event loop, and a trunk calls and is called with no `register()`.
+- `5.0.0.dev16`: session timers are off unless `session_expires` is set or the
+  peer requires them; `progress()` is reliable only with `reliable=True` or
+  `Require: 100rel`; a missing PRACK fails after 64*T1, not twice that.
+- `5.0.0.dev15`: strict routers are followed; an UPDATE gets 500 while another
+  offer is being answered; a 2xx is retransmitted over TCP too; every final
+  response has a To tag; a URI with another `;transport=` raises `TransportError`.
+- `5.0.0.dev14`: a 2xx without a usable Contact, its own or that of its 1xx, is
+  ACKed and ended with BYE before `DialogError`; UDP responses go to the Via
+  `sent-by` port (or `maddr`) when it has no `rport`; `DigestServer` refuses
+  credentials made for another Request-URI.
+- `5.0.0.dev13`: the media session of a call follows a re-INVITE or UPDATE from
+  either side: new address, codec and direction. `RtpSession` sends nothing
+  while the peer holds the call (`recvonly`, `inactive` or `c=0.0.0.0`).
+- `5.0.0.dev12`: an INVITE that timed out or whose task was cancelled is no
+  longer sent again; a late provisional gets a CANCEL and a late 2xx an ACK
+  and a BYE.
+- `5.0.0.dev11`: a request sent again inside a dialog, after a Digest challenge
+  or a redirect, takes the dialog's next CSeq, so the request after it is no
+  longer refused with `500`.
+- `5.0.0.dev10`: no packet can stop the agent from receiving. The receive loop
+  logs an exception (`sipx` logger) and goes on, a peer's oversized number is
+  ignored, and past `Limits.max_server_transactions` new requests get `503`.
+- `5.0.0.dev9`: the user agent. `sipx.AsyncUserAgent` is client and server on
+  one socket: `register()`, `options()`, `message()`, `request()`, `on()`
+  handlers, `call()` and `@on_call`, with `Call`, `IncomingCall`,
+  `Registration`, `Subscription` and `Transfer`. Covers Digest, early dialogs,
+  CANCEL, re-INVITE, UPDATE, INFO, hold and resume, PRACK, session timers,
+  SUBSCRIBE/NOTIFY, REFER, Replaces, identity headers, redirects and rport.
+  Not ported: TLS and `sips:` (refused with `TransportError`), DNS SRV
+  failover, the destination policy, STUN, outbound/GRUU, the blocking
+  `UserAgent` and the CLI.
+- `5.0.0.dev8`: `sipx.core.ext`, the sans-I/O side of the extensions: `prack`
+  (RFC 3262), `timer` (RFC 4028), `events` (RFC 6665, sipfrag), `replaces`
+  (RFC 3891), `identity` (RFC 3325, 3323, History-Info, Diversion), and new
+  `presence` (PIDF, RFC 3863), `dialoginfo` (BLF, RFC 4235) and `publication`
+  (RFC 3903 headers). XML bodies refuse any DOCTYPE. Numbers read from a peer
+  are bounded before `int()`. The agent does not use them yet.
+- `5.0.0.dev7`: media. `sipx.core.rtp` (RTP packets, jitter buffer, receive
+  statistics, RTCP SR/RR/SDES/BYE), `sipx.core.codec` (G.711), `sipx.core.dtmf`
+  (RFC 4733) and `sipx.core.media`, sans-I/O; `sipx.rtp.RtpSession` sends and
+  receives PCM frames and DTMF, and `configure()` moves it to a re-negotiated
+  address, payload type and direction. No SRTP, ICE, STUN or Opus.
+- `5.0.0.dev6`: `sipx.transport`: UDP and TCP over asyncio (RFC 3261 §18),
+  with `create_transport(name)` in place of the plugin registry. Names resolve
+  with `getaddrinfo`. No TLS, WebSocket, STUN or DNS SRV.
+- `5.0.0.dev4`: `sipx.core.auth`: Digest client flow and `DigestServer` (RFC
+  3261 §22, RFC 7616), MD5 and SHA-256, `qop=auth` and the RFC 2069 form.
+  `qop=auth-int` is gone. Credentials with non-ASCII text fail verification
+  instead of raising `TypeError`.
+- `5.0.0.dev3`: `sipx.core.transaction` (the four RFC 3261 §17 state
+  machines, RFC 6026 Accepted state, time passed in) and `sipx.core.dialog`,
+  with their tests. One transaction module: the separate asyncio driver of the
+  v5 line is not ported.
+- `5.0.0.dev2`: `sipx.core.message` (URI, name-addr, tel URI, headers, Via,
+  CSeq, requests and responses, stream framing), `sipx.core.errors` and
+  `sipx.core.limits`, with their tests. A port number of any length in a Via
+  `rport` or a URI is refused before `int()`. `option_tags` lives in
+  `sipx.core.message`.
+- `5.0.0.dev1`: one package in `src/sipx`, with the sans-I/O protocol under
+  `sipx/core` and a layer test that keeps it free of I/O. Removed the 4.0.0
+  package, its tests, the bundled apps and the Asterisk workflow. No runtime
+  dependency. Tasks: `uv run task check`.
+
 ## 4.0.0 - 2026-06-13
 
 ### Changed (breaking)

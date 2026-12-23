@@ -6,15 +6,28 @@
 | --- | --- | --- |
 | `ruff format --check .` | formatting | pass |
 | `ruff check .` | lint | pass |
-| `uv run ty check` | type check | pass |
-| `pytest tests/test_transport_base.py` | transport base tests | 6 pass |
-| `pytest tests/test_transport_registry.py` | transport registry tests | 8 pass |
-| `pre-commit run --all-files` | full local hooks | not run yet |
+| `uv run task check` | lint, format, types, tests (v5) | pass |
 
 ## Latest Results
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-23 | `uv run task check` (5.0.0) | pass | ruff, ty, full test suite with the CANCEL, BYE, late ACK, RSeq and `tel:` fixes |
+| 2026-12-23 | interop lab, `docs/interop.md` (5.0.0) | pass | Asterisk: register, OPTIONS (UDP, TCP), echo call with hold and DTMF, tone call (UDP, TCP), BLF, user-to-user call with transfer, after the CANCEL, BYE and RTP restart fixes |
+| 2026-12-23 | `uv run task check` (5.0.0) | pass | ruff, ty, full test suite with the fixes of issues 30-49; each of those issues has a test that fails on the code before the fixes. |
+| 2026-12-23 | interop lab, `docs/interop.md` (5.0.0) | pass | Asterisk 22: register, OPTIONS over TCP, echo call with hold/resume and DTMF, tone call over UDP and TCP, user-to-user call, transfer, presence, BLF; SIPp uas.xml and uac.xml |
+| 2026-12-22 | `uv run task check` (5.0.0) | pass | ruff, ty, 702 tests; the 487 of a cancelled call reaches the `outgoing_response` hook. |
+| 2026-12-22 | public Mizu VoIP demo server, UDP 5060, behind NAT (5.0.0) | pass | OPTIONS, REGISTER with Digest, call to the test IVR with DTMF, calls between the two demo accounts (inbound and outbound, ACK, BYE from either side, CANCEL while ringing), RTP both ways |
+| 2026-12-22 | interop lab, `docs/interop.md` (5.0.0) | pass | Asterisk 22.12: register, OPTIONS (UDP, TCP), echo call with hold/resume, DTMF call, presence, BLF, user-to-user call, transfer, `sipx` CLI over TCP; SIPp uas.xml and uac.xml |
+| 2026-12-22 | `uv run task check` (5.0.0.dev24) | pass | ruff, ty, 700 tests; `uv build` builds wheel and sdist. |
+| 2026-12-22 | `uv run task check` (5.0.0.dev9) | pass | agent: 107 tests with two agents on loopback; full suite 569 tests, coverage 92%. |
+| 2026-12-22 | `uv run task check` (5.0.0.dev8) | pass | ext: 73 tests; full suite passes with ruff and ty clean. |
+| 2026-12-22 | `uv run task check` (5.0.0.dev7) | pass | media: 106 tests (RTP, RTCP, codec, DTMF, session on loopback). |
+| 2026-12-22 | `uv run task check` (5.0.0.dev6) | pass | transport: 18 tests on loopback; full suite 330 tests, coverage 92%. |
+| 2026-12-22 | `uv run task check` (5.0.0.dev4) | pass | 34 tests in auth, with the non-ASCII regressions. |
+| 2026-12-22 | `uv run task check` (5.0.0.dev3) | pass | 40 tests in transaction and dialog; scoped to the block while other modules land. |
+| 2026-12-22 | `uv run task check` (5.0.0.dev2) | pass | 190 tests, coverage 92%: message, URI, headers, framing. |
+| 2026-12-22 | `uv run task check` (5.0.0.dev1) | pass | ruff, ty, 2 tests on the package skeleton; `uv build` builds wheel and sdist. |
 | 2026-06-13 | `uv run pytest -q` (block 3.7.0) | pass | 517 core pass incl. `_remote_matches` correlation-fix tests. |
 | 2026-06-13 | `uv run pytest apps -q` (block 3.7.0) | pass | CLI 20, FastAPI 9 (incl. invite/cancel), all app tests pass. |
 | 2026-06-13 | `uv run ruff check` / `ruff format --check` / `ty check` (3.7.0) | pass | Clean after hostname correlation fix + new surfaces. |
@@ -54,7 +67,6 @@
 | 2026-06-12 | `pytest tests/test_transport_tls.py` | pass | 12 tests pass for TlsTransport and TlsConfig implementation. |
 | 2026-06-12 | `ruff check sipx/transport/tls.py tests/test_transport_tls.py` | pass | All lint checks pass for TLS transport implementation. |
 | 2026-06-12 | `ruff format --check sipx/transport/tls.py tests/test_transport_tls.py` | pass | Format clean for TLS transport files. |
-| 2026-06-12 | `pytest tests/test_transport_registry.py` | pass | 8 tests pass for TransportRegistry and create_transport factory. |
 | 2026-06-12 | `ruff check sipx/transport/registry.py sipx/transport/tls.py` | pass | All lint checks pass for new registry and TLS stub. |
 | 2026-06-12 | `ruff format --check .` | pass | Format clean after registry and TLS stub additions. |
 | 2026-06-12 | `uv run ty check` | pass | Type-check gate passes after registry and TLS stub additions. |
