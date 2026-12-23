@@ -216,6 +216,8 @@ without the extra, the output is plain text.
 
 - `call` hangs up after 10 seconds, or when you press `q` on the live screen.
   `--ladder` prints who sent what and when, `--json` the result for a script.
+- `--dtmf` sends the digits as soon as the call is answered. A comma waits 2 seconds, for
+  a menu that speaks before it listens: `--dtmf ",42#"`, or `--dtmf "1,,2"`.
 - `answer` registers when `--aor` is given and otherwise only listens.
 - `watch` shows who is in a call (BLF, the `dialog` event). A bare name is at
   the domain of `--aor`.

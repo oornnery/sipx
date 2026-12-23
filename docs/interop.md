@@ -68,12 +68,15 @@ The command line does the same basics, over UDP or TCP:
 ```bash
 uv run sipx register --aor sip:1001@127.0.0.1
 uv run sipx options sip:600@127.0.0.1 --aor sip:1001@127.0.0.1 --transport tcp
-uv run sipx call sip:700@127.0.0.1 --aor sip:1001@127.0.0.1 --dtmf 42# --trace
+uv run sipx call sip:700@127.0.0.1 --aor sip:1001@127.0.0.1 --dtmf ,42# --trace
 uv run sipx call sip:600@127.0.0.1 --aor sip:1001@127.0.0.1 --ladder
 uv run sipx watch 1001 1002 --aor sip:1001@127.0.0.1
 SIPX_PASSWORD=<LAB_PASSWORD_1002> \
   uv run sipx answer --aor sip:1002@127.0.0.1 --port 5090
 ```
+
+Extension `700` reads the digits after its tone, so the comma in `,42#` waits
+2 seconds before them.
 
 ## TLS
 

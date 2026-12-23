@@ -28,7 +28,7 @@ from sipx import (
 )
 from sipx.cli import live
 from sipx.cli.answer import AnswerJob
-from sipx.cli.audio import DIGITS
+from sipx.cli.audio import DIGITS, PAUSE, PAUSE_SECONDS
 from sipx.cli.call import DEFAULT_DURATION, CallJob
 from sipx.cli.job import Job
 from sipx.cli.run import RunJob
@@ -74,7 +74,7 @@ async def _message(ua: AsyncUserAgent, args: argparse.Namespace) -> int:
 
 
 def _digits(text: str) -> str:
-    if wrong := set(text.upper()) - set(DIGITS):
+    if wrong := set(text.upper()) - set(DIGITS + PAUSE):
         raise argparse.ArgumentTypeError(f"not DTMF digits: {''.join(sorted(wrong))}")
     return text.upper()
 
@@ -155,7 +155,11 @@ def _add_call(call: argparse.ArgumentParser) -> None:
     call.set_defaults(job=CallJob)
     call.add_argument("uri")
     call.add_argument(
-        "--dtmf", type=_digits, default="", help="digits to send once answered"
+        "--dtmf",
+        type=_digits,
+        default="",
+        help="digits to send once answered; a comma waits "
+        f"{PAUSE_SECONDS} seconds, as in ,42#",
     )
     call.add_argument(
         "--duration",

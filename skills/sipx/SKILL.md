@@ -15,7 +15,7 @@ The library is experimental and its API changes between versions. Never guess a 
 python -c "import sipx; print(sipx.__version__); help(sipx.AsyncUserAgent.call)"
 ```
 
-This page is for 5.0.12. `sipx run` came in 5.0.6 and `sipx bench` in 5.0.8. Before 5.0.2 the command has no `answer`, `watch`, `send`, `--ladder` or `--json`, and
+This page is for 5.0.13. `sipx run` came in 5.0.6 and `sipx bench` in 5.0.8. Before 5.0.2 the command has no `answer`, `watch`, `send`, `--ladder` or `--json`, and
 before 5.0.3 there is no TLS.
 
 Pick by the job:
@@ -253,6 +253,8 @@ sipx run scenarios/ --env lab --json
 ```
 
 - The exit code is 0 on success, 1 when the call or request failed and 2 for wrong arguments.
+- `--dtmf` sends the digits as soon as the call is answered. A comma waits 2 seconds (since 5.0.13), for a menu that
+  speaks before it listens: `--dtmf ",42#"`.
 - `--ladder` shows who sent what and when, and `--trace` the messages. A person at a terminal reads them in the
   ladder with the arrow keys. Start there when a call fails.
 - `send` sends a file exactly as written, for malformed or unusual messages. It fills in `{{branch}}`, `{{tag}}`,

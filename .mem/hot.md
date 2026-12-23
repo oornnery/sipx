@@ -4,7 +4,7 @@
 - Project name in `pyproject.toml`: `sipx`; public package/import name `sipx`; CLI command `sipx`.
 - Python requirement: `>=3.14`.
 - Dev deps: `pytest`, `pytest-asyncio`, `pytest-cov`, `ruff`, `ty`, `taskipy`, `bandit`, `pip-audit`, `rumdl`, `cryptography` (TLS test certs).
-- Current implementation version: `5.0.12`, on `master` and on PyPI as `sipx==5.0.12`.
+- Current implementation version: `5.0.13` on `dev`; `5.0.12` on `master` and on PyPI as `sipx==5.0.12`.
 - `IDEA.md` is historical source material only; maintained English files in the current structure are source of truth; no separate `/docs` tree (only `docs/migration.md`).
 - `FORMAT.md` defines compact `SPEC.md` section/table/invariant/task/backprop format.
 - `AGENTS.md` requires small commit blocks with version bump, `CHANGELOG.md`, `TODO.md`, `.spec/*`, `.mem/*`, validation, and explicit staged paths.

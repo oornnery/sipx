@@ -9,6 +9,7 @@ Nothing.
 
 ## Done
 
+- [x] a comma waits in `sipx call --dtmf` (5.0.13)
 - [x] copy text and scroll the message in `sipx bench` (5.0.12)
 - [x] vi keys, panel widths, colours and addresses in `sipx bench` (5.0.11)
 - [x] enter keeps the indentation in `sipx bench` (5.0.10)
