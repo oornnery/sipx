@@ -10,6 +10,7 @@ import pytest
 
 from sipx import (
     AsyncUserAgent,
+    DialogError,
     IncomingCall,
     Request,
     Response,
@@ -263,6 +264,74 @@ async def test_each_2xx_waits_for_its_own_ack() -> None:
         await asyncio.sleep(0.8)  # 64*T1 is 0.64 s
         assert peer.requests() == []  # no BYE
         assert [d.state for d in ua.dialogs.values()] == ["confirmed"]
+
+
+@pytest.mark.parametrize("acked", [True, False])
+async def test_a_bye_after_answering_waits_for_the_ack(acked: bool) -> None:
+    async with agent(t1=0.01) as (peer, ua):
+        ended = asyncio.get_running_loop().create_future()
+
+        @ua.on_call
+        async def incoming(invite: IncomingCall) -> None:
+            call = await invite.answer(SDP)
+            await call.bye()
+            ended.set_result(call.report)
+
+        peer.request(ua, "INVITE", 1, body=SDP)
+        to = (await peer.next(200)).headers["To"]
+        await asyncio.sleep(0.1)
+        assert peer.requests() == []
+        if acked:
+            peer.request(ua, "ACK", 1, to=to)
+        peer.answer(await peer.next("BYE"), 200)  # 64*T1 is 0.64 s
+        assert (await asyncio.wait_for(ended, 2)).ended_by == "local"
+
+
+async def test_a_bye_that_waits_for_the_ack_ends_with_the_call() -> None:
+    async with agent() as (peer, ua):
+        ended = asyncio.get_running_loop().create_future()
+
+        @ua.on_call
+        async def incoming(invite: IncomingCall) -> None:
+            call = await invite.answer(SDP)
+            with pytest.raises(DialogError):
+                await call.bye()
+            ended.set_result(call.report)
+
+        peer.request(ua, "INVITE", 1, body=SDP)
+        to = (await peer.next(200)).headers["To"]
+        peer.request(ua, "BYE", 2, to=to)
+        assert (await asyncio.wait_for(ended, 0.4)).ended_by == "remote"  # under T1
+
+
+async def test_a_hook_on_the_ack_can_hang_up() -> None:
+    calls = []
+
+    async def hang_up(request: Request) -> None:
+        if request.method == "ACK":
+            await calls[0].bye()
+
+    async with agent(event_hooks={"incoming_request": [hang_up]}) as (peer, ua):
+
+        @ua.on_call
+        async def incoming(invite: IncomingCall) -> None:
+            calls.append(await invite.answer(SDP))
+
+        peer.request(ua, "INVITE", 1, body=SDP)
+        to = (await peer.next(200)).headers["To"]
+        peer.request(ua, "ACK", 1, to=to)
+        peer.answer(await peer.next("BYE"), 200)
+
+
+async def test_closing_the_agent_ends_the_wait_of_its_calls() -> None:
+    async with agent() as (peer, ua):
+        placing = asyncio.create_task(ua.call(peer.uri, SDP))
+        peer.answer(await peer.next("INVITE"), 200, peer.contact)
+        waiting = asyncio.create_task((await placing).wait())
+        await asyncio.sleep(0)
+        await ua.aclose()
+        report = await asyncio.wait_for(waiting, 1)
+        assert report.ended_by == "local"
 
 
 async def test_a_cancel_during_the_hook_on_the_200_wins() -> None:

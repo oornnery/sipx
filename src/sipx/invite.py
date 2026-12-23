@@ -287,13 +287,16 @@ class Calls:
 
         ``headers`` and ``body`` go into the BYE, for example a Reason
         header (RFC 3326) or an encapsulated ISUP REL (SIP-I, RFC 3204).
-        ``by`` and ``why`` are for the call's :class:`CallReport`.
+        ``by`` and ``why`` are for the call's :class:`CallReport`. A 2xx of
+        ours is given its ACK, or 64*T1, first.
         """
         dialog = (
             response_or_dialog
             if isinstance(response_or_dialog, Dialog)
             else self._dialog_for(response_or_dialog)
         )
+        for acked in [e for (d, _), e in self._acks.items() if d == dialog.id]:
+            await acked.wait()
         request = dialog.create_request("BYE", headers=headers, body=_encode(body))
         self._end_dialog(dialog, by, why or request.headers.get("Reason", "BYE"))
         return await self.send(request)
@@ -745,6 +748,9 @@ class Calls:
         self.dialogs.pop(dialog.id, None)
         self._sdp.pop(dialog.id, None)
         self._stop_timer(dialog.id)
+        for (dialog_id, _), acked in self._acks.items():
+            if dialog_id == dialog.id:  # no ACK is waited for any more
+                acked.set()
         transfer = self._transfers.pop(dialog.id, None)
         if transfer is not None:
             transfer._dialog_ended()

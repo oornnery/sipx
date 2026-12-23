@@ -396,10 +396,15 @@ class Uas:
         if exchange is not None and exchange.tx.state == "accepted":
             exchange = None  # a 2xx's ACK that reused the INVITE's branch
         # An ACK nobody waits for any more is a retransmission: no hook.
+        event = None
         if exchange is not None:
             waited = exchange.tx.state == "completed"
         else:
-            waited = dialog is None or (dialog.id, request.cseq.number) in self._acks
+            if dialog is not None:
+                event = self._acks.pop((dialog.id, request.cseq.number), None)
+            if event is not None:
+                event.set()  # before the hook, which may hang up
+            waited = dialog is None or event is not None
         if waited:
             await self._emit("incoming_request", request)
         if exchange is not None:  # ACK for a non-2xx final
@@ -409,9 +414,6 @@ class Uas:
             return
         if dialog is not None and dialog.receive_request(request):
             invite = (dialog.id, request.cseq.number)
-            event = self._acks.pop(invite, None)
-            if event is not None:
-                event.set()
             late = self._late_answers.pop(invite, None)
             if late is not None and not late.done():
                 late.set_result(request.body if _is_sdp(request) else b"")
@@ -785,8 +787,6 @@ class Uas:
                     return
                 except TimeoutError:
                     waited += interval
-                if dialog.state == "terminated":
-                    return
                 # Over TCP too: a proxy on the way may go on over UDP. A failed
                 # send must not end the wait, which ends in a BYE.
                 with contextlib.suppress(SipError):
@@ -794,6 +794,8 @@ class Uas:
                 interval = min(interval * 2, self.settings.t2)
         finally:
             self._acks.pop(invite, None)
+            acked.set()  # a _bye may be waiting
+        await asyncio.sleep(0)  # and goes first: this side was hanging up
         # No ACK within 64*T1: the session is not up, so end it (§13.3.1.4).
         with contextlib.suppress(SipError):
             await self._bye(dialog, by="timeout", why="no ACK")

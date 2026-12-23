@@ -243,6 +243,8 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        for call in list(self._calls.values()):  # wakes wait(); no BYE is sent
+            self._end_dialog(call.dialog, "local", "the user agent closed")
         for exchange in self._client_exchanges.values():
             exchange.inbox.put_nowait(None)
         self._client_exchanges.clear()

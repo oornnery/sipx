@@ -209,14 +209,21 @@ class Call:
 
     async def wait(self) -> CallReport:
         """Return :attr:`report` when the call ends: a BYE either way, a 481,
-        or the session timer."""
+        the session timer, or the user agent closing."""
         await self._ended.wait()
         return cast("CallReport", self.report)
 
     async def bye(
         self, *, headers: HeaderInput = (), body: bytes | str = b""
     ) -> Response:
-        """Hang up (RFC 3261 §15). ``headers`` may carry a Reason (RFC 3326)."""
+        """Hang up (RFC 3261 §15). ``headers`` may carry a Reason (RFC 3326).
+
+        Right after :meth:`IncomingCall.answer` it waits for the ACK of the
+        200, at most 64*T1: no BYE may go out before.
+
+        Raises:
+            DialogError: the call has ended, also while this waited.
+        """
         return await self._ua._bye(self.dialog, headers=headers, body=body)
 
     async def hold(self) -> Response:
