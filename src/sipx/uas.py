@@ -771,13 +771,17 @@ class Uas:
             self._sdp[dialog.id] = response.body
         self._run_granted_timer(request, response, dialog)
         # The UAS core retransmits a 2xx until the ACK arrives (§13.3.1.4).
-        self.spawn(self._retransmit_2xx(response, exchange.remote, dialog))
+        # The event is there before the task runs: a BYE may come first.
+        acked = self._acks[dialog.id, response.cseq.number] = asyncio.Event()
+        self.spawn(self._retransmit_2xx(response, exchange.remote, dialog, acked))
 
     async def _retransmit_2xx(
-        self: AsyncUserAgent, response: Response, remote: Address, dialog: Dialog
+        self: AsyncUserAgent,
+        response: Response,
+        remote: Address,
+        dialog: Dialog,
+        acked: asyncio.Event,
     ) -> None:
-        invite = (dialog.id, response.cseq.number)
-        acked = self._acks[invite] = asyncio.Event()
         interval, waited = self.settings.t1, 0.0
         try:
             while waited < 64 * self.settings.t1:
@@ -793,7 +797,7 @@ class Uas:
                     await self.transport.send(response.to_bytes(), remote)
                 interval = min(interval * 2, self.settings.t2)
         finally:
-            self._acks.pop(invite, None)
+            self._acks.pop((dialog.id, response.cseq.number), None)
             acked.set()  # a _bye may be waiting
         await asyncio.sleep(0)  # and goes first: this side was hanging up
         # No ACK within 64*T1: the session is not up, so end it (§13.3.1.4).

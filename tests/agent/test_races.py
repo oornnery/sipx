@@ -287,6 +287,36 @@ async def test_a_bye_after_answering_waits_for_the_ack(acked: bool) -> None:
         assert (await asyncio.wait_for(ended, 2)).ended_by == "local"
 
 
+async def test_a_bye_right_behind_the_200_waits_for_the_ack() -> None:
+    answering, go_on = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def slow(response: Response) -> None:
+        if response.status_code == 200 and str(response.cseq) == "2 INVITE":
+            answering.set()
+            await go_on.wait()
+
+    async with agent(event_hooks={"outgoing_response": [slow]}) as (peer, ua):
+
+        @ua.on_call
+        async def incoming(call: IncomingCall) -> None:
+            calls.append(await call.answer(SDP))
+
+        peer.request(ua, "INVITE", 1, body=SDP)
+        to = (await peer.next(200)).headers["To"]
+        peer.request(ua, "ACK", 1, to=to)
+        peer.request(ua, "INVITE", 2, to=to, body=SDP)
+        await asyncio.wait_for(answering.wait(), 2)
+        go_on.set()  # the 200 goes out in the next step, the BYE in the one after
+        hanging_up = asyncio.create_task(calls[0].bye())
+        await peer.next(200)
+        await asyncio.sleep(0.05)
+        assert peer.requests() == []
+        peer.request(ua, "ACK", 2, to=to)
+        peer.answer(await peer.next("BYE"), 200)
+        await asyncio.wait_for(hanging_up, 2)
+
+
 async def test_a_bye_that_waits_for_the_ack_ends_with_the_call() -> None:
     async with agent() as (peer, ua):
         ended = asyncio.get_running_loop().create_future()
