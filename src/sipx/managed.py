@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import inspect
+import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Self
 
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
 
 RETRY_DELAY = 30.0
 """Seconds before retrying a refresh that failed."""
+_LOGGER = logging.getLogger("sipx")
 
 
 def refresh_delay(expires: int) -> float:
@@ -93,6 +95,7 @@ class Registration:
         self.service_route: tuple[str, ...] = ()
         self._task: asyncio.Task[object] | None = None
         self._on_change: Callable[[Registration], object] | None = None
+        self._changing = False  # the handler of on_change is running
 
     def on_change(
         self, handler: Callable[[Registration], object]
@@ -100,7 +103,8 @@ class Registration:
         """Decorator: call ``handler(registration)`` after each refresh.
 
         It runs when a refresh succeeds or fails (check :attr:`error`). It
-        may be ``async``::
+        may be ``async`` and may :meth:`close` the registration. An exception
+        it raises is logged and the refreshes go on::
 
             @registration.on_change
             def changed(registration: Registration) -> None:
@@ -110,10 +114,17 @@ class Registration:
         return handler
 
     async def _changed(self) -> None:
-        if self._on_change is not None:
+        if self._on_change is None:
+            return
+        self._changing = True
+        try:
             result = self._on_change(self)
             if inspect.isawaitable(result):
                 await result
+        except Exception:  # the binding must outlive a bug in the handler
+            _LOGGER.exception("the on_change handler failed")
+        finally:
+            self._changing = False
 
     @property
     def active(self) -> bool:
@@ -185,6 +196,8 @@ class Registration:
                 self.error = None
                 delay = refresh_delay(self.expires or self.requested)
             await self._changed()
+            if self._task is None:  # closed meanwhile
+                return
 
     async def close(self) -> None:
         """Stop refreshing and remove the binding (``Expires: 0``)."""
@@ -193,7 +206,9 @@ class Registration:
         # A REGISTER in flight finishes first: cut short, the next one would
         # repeat its CSeq and be dropped as a merged request (§8.2.2.2).
         async with self._lock:
-            tasks, self._task, self._pinger = (self._task, self._pinger), None, None
+            # The on_change handler may be what closes: its task ends by itself.
+            refresh = None if self._changing else self._task
+            tasks, self._task, self._pinger = (refresh, self._pinger), None, None
             for task in tasks:
                 if task is not None:
                     task.cancel()

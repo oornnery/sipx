@@ -150,6 +150,64 @@ async def test_a_malformed_refresh_answer_is_an_error_not_the_end(
     assert errors[:2] == [True, False]  # the loop survived and refreshed again
 
 
+@pytest.mark.parametrize("in_a_task", [False, True])
+async def test_on_change_can_close_the_registration(monkeypatch, in_a_task) -> None:
+    monkeypatch.setattr("sipx.managed.refresh_delay", lambda expires: 0.02)
+    seen: list[str] = []
+    async with (
+        AsyncUserAgent(**settings()) as server,
+        AsyncUserAgent(**settings()) as ua,
+    ):
+
+        @server.on("REGISTER")
+        async def on_register(request: Request) -> int:
+            seen.append(request.headers["Expires"])
+            return 200
+
+        registration = await ua.register(address(server), expires=60)
+        closed = asyncio.Event()
+
+        @registration.on_change
+        async def changed(reg) -> None:
+            await (asyncio.gather(reg.close()) if in_a_task else reg.close())
+            closed.set()
+
+        await asyncio.wait_for(closed.wait(), 2)
+        await asyncio.sleep(0.1)
+        assert not registration.active
+    assert seen == ["60", "60", "0"]  # nothing after the Expires: 0
+
+
+async def test_an_on_change_that_raises_does_not_stop_the_refreshes(
+    monkeypatch, caplog
+) -> None:
+    monkeypatch.setattr("sipx.managed.refresh_delay", lambda expires: 0.02)
+    seen: list[str] = []
+    async with (
+        AsyncUserAgent(**settings()) as server,
+        AsyncUserAgent(**settings()) as ua,
+    ):
+
+        @server.on("REGISTER")
+        async def on_register(request: Request) -> int:
+            seen.append(request.headers["Expires"])
+            return 200
+
+        registration = await ua.register(address(server), expires=60)
+
+        @registration.on_change
+        def changed(reg) -> None:
+            raise KeyError("a bug in the application")
+
+        async with asyncio.timeout(2):
+            while len(seen) < 4:  # noqa: ASYNC110 - waiting on the refresh task
+                await asyncio.sleep(0.01)
+        assert registration.active
+        await registration.close()
+    assert seen[-1] == "0"
+    assert "on_change" in caplog.text
+
+
 async def test_registration_refused() -> None:
     async with (
         AsyncUserAgent(**settings()) as server,
