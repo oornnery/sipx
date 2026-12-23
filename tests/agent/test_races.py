@@ -208,6 +208,30 @@ async def test_answering_keeps_the_cseq_of_the_early_dialog() -> None:
         assert bye.cseq.number == update.cseq.number + 1
 
 
+@pytest.mark.parametrize(
+    ("status", "challenge", "credentials"),
+    [
+        (401, "WWW-Authenticate", "Authorization"),
+        (407, "Proxy-Authenticate", "Proxy-Authorization"),
+    ],
+)
+async def test_the_ack_carries_the_credentials_of_the_invite(
+    status: int, challenge: str, credentials: str
+) -> None:
+    async with agent(auth=("alice", "secret")) as (peer, ua):
+        placing = asyncio.create_task(ua.call(peer.uri, SDP))
+        first = await peer.next("INVITE")
+        peer.answer(first, status, (challenge, 'Digest realm="x", nonce="n"'))
+        assert credentials not in (await peer.next("ACK")).headers
+        invite = await peer.next("INVITE")
+        peer.answer(invite, 200, peer.contact)
+        ack = await peer.next("ACK")
+        assert ack.cseq.number == invite.cseq.number
+        assert ack.headers.get_all(credentials) == invite.headers.get_all(credentials)
+        assert ack.headers[credentials].startswith("Digest ")
+        await placing
+
+
 async def test_an_unreachable_invite_is_not_sent_again() -> None:
     async with agent(t1=0.02) as (peer, ua):
         placing = asyncio.create_task(ua.call(peer.uri, SDP))

@@ -253,6 +253,10 @@ class Calls:
         """Send the ACK for a 2xx INVITE response (RFC 3261 §13.2.2.4)."""
         dialog = self._dialog_for(response)
         headers = Headers()
+        if response.request is not None:  # with its credentials
+            for name in ("Authorization", "Proxy-Authorization"):
+                for value in response.request.headers.get_all(name):
+                    headers.add(name, value)
         encoded = _encode(body)
         if encoded:
             headers.add("Content-Type", _SDP)
