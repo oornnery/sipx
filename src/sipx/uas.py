@@ -126,7 +126,8 @@ class Uas:
 
         Raises:
             ValueError: ``response`` is not 101-199.
-            TransactionError: ``request`` is not an INVITE still pending.
+            TransactionError: ``request`` is not an INVITE still pending, or a
+                CANCEL or a refusal ended it before the PRACK.
             SipTimeoutError: no PRACK within 64*T1.
         """
         if not 101 <= response.status_code < 200:
@@ -159,9 +160,10 @@ class Uas:
         self.dialogs.setdefault(early.id, early)
         response = _with_received(response, request, exchange.source)
         key = (request.call_id, rseq, request.cseq.number)
-        acked = self._unacked[key] = loop.create_future()
         await self._emit("outgoing_response", response)
-        await self._perform(exchange, exchange.tx.respond(response, loop.time()))
+        actions = exchange.tx.respond(response, loop.time())
+        acked = self._unacked[key] = loop.create_future()
+        await self._perform(exchange, actions)
         interval = self.settings.t1
         try:
             async with asyncio.timeout(64 * self.settings.t1):
@@ -169,8 +171,11 @@ class Uas:
                     try:
                         return await asyncio.wait_for(asyncio.shield(acked), interval)
                     except TimeoutError:
-                        await self.transport.send(response.to_bytes(), exchange.remote)
                         interval *= 2
+                    if exchange.tx.state == "proceeding":
+                        await self.transport.send(response.to_bytes(), exchange.remote)
+                    elif exchange.tx.state != "accepted":  # a 2xx still gets a PRACK
+                        raise TransactionError("the INVITE ended before the PRACK")
         except TimeoutError:
             raise SipTimeoutError("no PRACK for the provisional") from None
         finally:
@@ -297,6 +302,7 @@ class Uas:
                 self._merges[merge] = key
             if request.method == "INVITE":
                 trying = Response.for_request(request, 100)
+                trying = _with_received(trying, request, exchange.source)
                 await self._emit("outgoing_response", trying)
                 await self._perform(exchange, tx.respond(trying, loop.time()))
             if merged:
@@ -584,7 +590,9 @@ class Uas:
         except SipError, ValueError:
             return Response.for_request(request, 488)
         body = _encode(answer)
-        if request.body:
+        exchange = self._server_exchanges.get(server_key(request))
+        pending = exchange and exchange.tx.state in ("trying", "proceeding")
+        if request.body and pending:  # not cancelled meanwhile
             call.remote_sdp = request.body
         headers = [("Content-Type", _SDP)] if body else []
         return Response.for_request(request, 200, headers=headers, body=body)
@@ -700,8 +708,13 @@ class Uas:
         if exchange is None:
             return Response.for_request(cancel, 481)
         tx = exchange.tx
+        # One tag on the provisionals, the 487 and the 200 to the CANCEL
+        # (§8.2.6.2, §9.2); a re-INVITE brings it along.
+        last = tx.last_response
+        tag = (last.to_tag if last is not None else None) or new_tag()
         if tx.state == "proceeding":
-            terminated = Response.for_request(tx.request, 487, to_tag=new_tag())
+            terminated = _reply(tx.request, Response.for_request(tx.request, 487), tag)
+            terminated = _with_received(terminated, tx.request, exchange.source)
             actions = tx.respond(terminated, asyncio.get_running_loop().time())
 
             async def send() -> None:
@@ -714,7 +727,7 @@ class Uas:
             incoming = self._incoming.get((branch, sent_by, "INVITE"))
             if incoming is not None:
                 incoming._cancel(terminated, cancel.headers.get("Reason", "CANCEL"))
-        return Response.for_request(cancel, 200)
+        return _reply(cancel, Response.for_request(cancel, 200), tag)
 
     def _complete_2xx(
         self: AsyncUserAgent, request: Request, response: Response

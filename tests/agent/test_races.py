@@ -65,10 +65,12 @@ class Peer(asyncio.DatagramProtocol):
         *,
         to: str = BOB,
         branch: str = "",
+        extra: str = "",
         body: bytes = b"",
     ) -> None:
         branch = branch or f"{method}{cseq}"
-        content = "Content-Type: application/sdp\r\n" if body else ""
+        content = f"{extra}\r\n" if extra else ""
+        content += "Content-Type: application/sdp\r\n" if body else ""
         head = (
             f"{method} sip:bob@127.0.0.1 SIP/2.0\r\n"
             f"Via: SIP/2.0/UDP 127.0.0.1:{self.port};rport;branch=z9hG4bK{branch}\r\n"
@@ -212,6 +214,83 @@ async def test_a_cancel_during_the_hook_on_the_200_wins() -> None:
         assert call.report.status_code == 487
         assert ua.dialogs == {}
         assert peer.finals() == [487]
+
+
+async def test_a_cancelled_invite_keeps_one_tag_and_fills_the_via() -> None:
+    async with agent() as (peer, ua):
+
+        @ua.on_call
+        async def incoming(call: IncomingCall) -> None:
+            await call.ring()
+            await call.wait_cancelled()
+
+        peer.request(ua, "INVITE", 1, branch="same", body=SDP)
+        ringing = await peer.next(180)
+        peer.request(ua, "CANCEL", 1, branch="same")
+        async with asyncio.timeout(2):
+            while len(answers := {m.status_code: m for m in peer.got}) < 4:
+                await peer.inbox.get()
+        assert set(answers) == {100, 180, 487, 200}
+        assert answers[200].cseq.method == "CANCEL"
+        assert answers[487].to_tag == answers[200].to_tag == ringing.to_tag
+        for answer in answers.values():
+            assert (answer.via.received, answer.via.rport) == ("127.0.0.1", peer.port)
+
+
+async def test_a_cancelled_reinvite_changes_nothing() -> None:
+    asked, go_on = asyncio.Event(), asyncio.Event()
+    call = asyncio.get_running_loop().create_future()
+
+    async def slow(offer: bytes) -> bytes:
+        asked.set()
+        await go_on.wait()
+        return SDP
+
+    async with agent() as (peer, ua):
+
+        @ua.on_call
+        async def incoming(invite: IncomingCall) -> None:
+            call.set_result(await invite.answer(SDP, on_offer=slow))
+            await call.result().wait()
+
+        peer.request(ua, "INVITE", 1, body=SDP)
+        to = (await peer.next(200)).headers["To"]
+        peer.request(ua, "ACK", 1, to=to)
+        changed = create_audio_offer("127.0.0.1", 40002).to_bytes()
+        peer.request(ua, "INVITE", 2, to=to, branch="same", body=changed)
+        await asyncio.wait_for(asked.wait(), 2)
+        peer.request(ua, "CANCEL", 2, to=to, branch="same")
+        refused = await peer.next(487)
+        go_on.set()
+        assert refused.headers["To"] == to
+        peer.request(ua, "INFO", 3, to=to)
+        await peer.next(501)  # the handler is done by now
+        assert peer.finals(2) == [487]
+        assert [m.status_code for m in peer.got if m.cseq.method == "CANCEL"] == [200]
+        assert call.result().remote_sdp == SDP
+        assert [d.state for d in ua.dialogs.values()] == ["confirmed"]
+
+
+async def test_a_reliable_provisional_stops_with_its_invite() -> None:
+    async with agent(t1=0.02) as (peer, ua):
+        stopped = asyncio.get_running_loop().create_future()
+
+        @ua.on_call
+        async def incoming(call: IncomingCall) -> None:
+            with pytest.raises(TransactionError):
+                await call.progress(SDP, reliable=True)
+            stopped.set_result(None)
+
+        peer.request(
+            ua, "INVITE", 1, branch="same", extra="Supported: 100rel", body=SDP
+        )
+        await peer.next(183)
+        peer.request(ua, "CANCEL", 1, branch="same")
+        await peer.next(487)
+        await asyncio.wait_for(stopped, 2)
+        await asyncio.sleep(0.1)
+        after = [m.status_code for m in peer.got]
+        assert 183 not in after[after.index(487) :]
 
 
 async def test_a_bye_during_the_hook_on_a_200_leaves_no_dialog() -> None:
