@@ -377,7 +377,12 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
         """
         if request.method == "ACK":
             raise TransactionError("use ack() to send ACK")
-        history: list[Response] = []
+        return await self._send(request, timeout, [])
+
+    async def _send(
+        self, request: Request, timeout: float | None, history: list[Response]
+    ) -> Response:
+        """Do :meth:`send`; ``history`` is filled in even when it raises."""
         tried = [request.uri]
         while True:
             response = await self._authenticated(request, timeout, history)
@@ -688,7 +693,7 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
             response.request = request
             if response.is_provisional:
                 if request.method == "INVITE":
-                    self._on_early(request, response)
+                    self._on_early(exchange, response)
                 provisionals.append(response)
                 await self._emit("provisional", response)
                 continue
@@ -698,7 +703,8 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
                 await self._emit("response", response)
             except BaseException:  # the caller never sees the 2xx: end its call
                 if request.method == "INVITE" and response.is_success:
-                    self.spawn(self._end_fork(request, response))
+                    early = exchange.early.get(response.to_tag)
+                    self.spawn(self._end_fork(request, response, early))
                 raise
             return response
 
@@ -743,7 +749,8 @@ class AsyncUserAgent(Calls, Uas, Routing, EventPublishing):
             if tag not in exchange.acks:
                 # A second fork answered too: ACK it and end it.
                 exchange.acks[tag] = None
-                self.spawn(self._end_fork(exchange.tx.request, response))
+                early = exchange.early.get(tag)
+                self.spawn(self._end_fork(exchange.tx.request, response, early))
             elif (ack := exchange.acks[tag]) is not None:
                 # Our ACK was lost: the 2xx is being retransmitted.
                 # It follows the dialog's route, not the INVITE's (§13.2.2.4).

@@ -526,7 +526,8 @@ class Calls:
                 continue
             exchange.finished = True
             if response.is_success:
-                await self._end_fork(exchange.tx.request, response)
+                early = exchange.early.get(response.to_tag)
+                await self._end_fork(exchange.tx.request, response, early)
             return
 
     def _give_up(
@@ -554,7 +555,8 @@ class Calls:
         self._give_up(exchange, cancel=True)
         response = await self._final(exchange, provisionals)
         if response.is_success:
-            self.spawn(self._end_fork(exchange.tx.request, response))
+            early = exchange.early.get(response.to_tag)
+            self.spawn(self._end_fork(exchange.tx.request, response, early))
             raise SipTimeoutError("answered after the timeout")
         return response
 
@@ -682,7 +684,11 @@ class Calls:
             with contextlib.suppress(SipError):
                 await self._bye(dialog, by="timeout", why="session timer expired")
 
-    def _on_early(self: AsyncUserAgent, request: Request, response: Response) -> None:
+    def _on_early(
+        self: AsyncUserAgent,
+        exchange: _Exchange[ClientTransactionMachine],
+        response: Response,
+    ) -> None:
         """Track the early dialog a 1xx creates and PRACK it if reliable."""
         dialog_id = dialog_id_of(response, incoming=True)
         if dialog_id is None:
@@ -694,13 +700,14 @@ class Calls:
             dialog = self._early.get(dialog_id)
             if dialog is None:
                 try:
-                    dialog = Dialog.from_uac(request, response)
+                    dialog = Dialog.from_uac(exchange.tx.request, response)
                 except DialogError:
                     return
                 self._early[dialog_id] = dialog
             else:
                 with contextlib.suppress(DialogError):  # it keeps its last target
                     dialog.receive_response(response)
+            exchange.early[response.to_tag] = dialog
         if self._rseq.accept(response):
             self.spawn(self._prack(make_prack(dialog, response)))
 

@@ -50,10 +50,12 @@ class Peer(asyncio.DatagramProtocol):
                 ):
                     return message
 
-    def answer(self, request, status: int, *headers, body: bytes = b"") -> None:
-        tag = None if request.to_tag else "peer"
+    def answer(
+        self, request, status: int, *headers, tag: str = "peer", body: bytes = b""
+    ) -> None:
+        to_tag = None if request.to_tag else tag
         response = Response.for_request(
-            request, status, to_tag=tag, headers=headers, body=body
+            request, status, to_tag=to_tag, headers=headers, body=body
         )
         self.transport.sendto(response.to_bytes(), self.remote)
 
@@ -152,6 +154,58 @@ async def test_a_2xx_is_acked_and_ended_when_a_hook_raises(event: str) -> None:
         await peer.next("ACK")
         await peer.next("BYE")
         assert ua.dialogs == {}
+
+
+@pytest.mark.parametrize("path", ["hook", "timeout", "cancelled", "fork"])
+async def test_the_bye_of_an_unwanted_2xx_counts_the_prack(path: str) -> None:
+    def broken(response: Response) -> None:
+        if path == "hook" and str(response.cseq) == "1 INVITE":
+            raise KeyError("a bug in the application")
+
+    async with agent(event_hooks={"response": [broken]}) as (peer, ua):
+        limit = 0.1 if path == "timeout" else None
+        placing = asyncio.create_task(ua.call(peer.uri, SDP, timeout=limit))
+        invite = await peer.next("INVITE")
+        reliable = (peer.contact, ("Require", "100rel"), ("RSeq", "1"))
+        peer.answer(invite, 183, *reliable, tag="late")
+        prack = await peer.next("PRACK")
+        peer.answer(prack, 200)
+        if path == "cancelled":
+            placing.cancel()
+        if path in ("timeout", "cancelled"):
+            await peer.next("CANCEL")
+        if path == "fork":
+            peer.answer(invite, 200, peer.contact)
+            await placing
+        peer.answer(invite, 200, peer.contact, tag="late")
+        bye = await peer.next("BYE")
+        assert bye.to_tag == "late"
+        assert bye.cseq.number > prack.cseq.number
+        await asyncio.gather(placing, return_exceptions=True)
+
+
+async def test_answering_keeps_the_cseq_of_the_early_dialog() -> None:
+    async with agent() as (peer, ua):
+
+        @ua.on_call
+        async def incoming(invite: IncomingCall) -> None:
+            await invite.progress(SDP, reliable=True)
+            (early,) = ua.dialogs.values()
+            await ua.send(early.create_request("UPDATE"))
+            await (await invite.answer()).bye()
+
+        peer.request(ua, "INVITE", 1, extra="Supported: 100rel", body=SDP)
+        progress = await peer.next(183)
+        rack = f"RAck: {progress.headers['RSeq']} 1 INVITE"
+        to = progress.headers["To"]
+        peer.request(ua, "PRACK", 2, to=to, extra=rack)
+        update = await peer.next("UPDATE")
+        peer.answer(update, 200)
+        while (await peer.next(200)).cseq.method != "INVITE":
+            pass
+        peer.request(ua, "ACK", 1, to=to)
+        bye = await peer.next("BYE")
+        assert bye.cseq.number == update.cseq.number + 1
 
 
 async def test_an_unreachable_invite_is_not_sent_again() -> None:

@@ -56,6 +56,19 @@ def refresh_delay(expires: int) -> float:
     return max(expires / 2, expires - 600)
 
 
+async def _send_counted(
+    handle: Registration | Publication, request: Request
+) -> Response:
+    """Send ``request`` and count the CSeqs it took, answered or not."""
+    history: list[Response] = []
+    try:
+        return await handle._ua._send(request, None, history)
+    finally:
+        # Each challenge or redirect in ``history`` was followed with one more.
+        retries = sum(not response.is_provisional for response in history)
+        handle._cseq = request.cseq.number + retries
+
+
 class Registration:
     """A REGISTER binding kept alive until :meth:`close` (RFC 3261 §10).
 
@@ -163,10 +176,7 @@ class Registration:
         headers.replace("CSeq", str(CSeq(self._cseq + 1, "REGISTER")))
         headers.replace("Expires", str(expires))
         request = Request("REGISTER", self._template.uri, headers)
-        response = await self._ua.send(request)
-        sent = response.request or request
-        self._cseq = sent.cseq.number  # digest retries raise the CSeq
-        return response
+        return await _send_counted(self, request)
 
     def _granted(self, response: Response) -> None:
         ours = NameAddress.parse(self._template.headers["Contact"])
@@ -205,8 +215,8 @@ class Registration:
         """Stop refreshing and remove the binding (``Expires: 0``)."""
         if self._task is None:
             return
-        # A REGISTER in flight finishes first: cut short, the next one would
-        # repeat its CSeq and be dropped as a merged request (§8.2.2.2).
+        # A REGISTER in flight finishes first: cut short, it could reach the
+        # registrar after the one that removes the binding.
         async with self._lock:
             # The on_change handler may be what closes: its task ends by itself.
             refresh = None if self._changing else self._task
@@ -294,9 +304,7 @@ class Publication:
         request = Request("PUBLISH", self._template.uri, headers, body)
         if self.etag is not None:
             publication.set_if_match(request, self.etag)
-        response = await self._ua.send(request)
-        self._cseq = (response.request or request).cseq.number
-        return response
+        return await _send_counted(self, request)
 
     async def update(self, body: bytes) -> None:
         """Replace the published state with ``body``.

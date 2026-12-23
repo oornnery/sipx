@@ -741,8 +741,7 @@ class Uas:
             )
         dialog_id = dialog_id_of(response, incoming=False)
         dialog = self.dialogs.get(dialog_id) if dialog_id else None
-        if dialog is None or dialog.state == "early":
-            # A re-INVITE keeps its dialog: a new one would reset the CSeqs.
+        if dialog is None:  # else a new one would reset the CSeqs
             try:
                 dialog = Dialog.from_uas(request, response)
             except DialogError:
@@ -764,6 +763,7 @@ class Uas:
     ) -> None:
         """Store the dialog of a 2xx the transaction took, and see it through."""
         self._uas_rseq.pop(request.call_id, None)
+        dialog.confirm()
         self.dialogs[dialog.id] = dialog
         if _is_sdp(response):
             self._sdp[dialog.id] = response.body

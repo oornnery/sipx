@@ -9,6 +9,7 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from typing import Any
 
+from sipx.core.dialog import Dialog
 from sipx.core.errors import ParseError, TransportError
 from sipx.core.message import Request, Response
 from sipx.core.message.headers import Headers, Via, parse_decimal
@@ -103,6 +104,8 @@ class _Exchange[T: (ClientTransactionMachine, ServerTransactionMachine)]:
     # None while it is being built.
     acks: dict[str | None, Request | None] = field(default_factory=dict)
     error: TransportError | None = None  # raised by the waiting UAC instead
+    # Client INVITE only: the dialogs its 1xx made, by To tag.
+    early: dict[str | None, Dialog] = field(default_factory=dict)
 
 
 class Opening[T: AbstractAsyncContextManager[Any]](Coroutine[Any, Any, T]):

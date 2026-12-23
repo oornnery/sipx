@@ -208,6 +208,48 @@ async def test_an_on_change_that_raises_does_not_stop_the_refreshes(
     assert "on_change" in caplog.text
 
 
+@pytest.mark.parametrize("challenged", [False, True])
+@pytest.mark.parametrize("method", ["REGISTER", "PUBLISH"])
+async def test_a_request_without_an_answer_takes_its_cseq(
+    monkeypatch, method: str, challenged: bool
+) -> None:
+    monkeypatch.setattr("sipx.managed.refresh_delay", lambda expires: 0.01)
+    monkeypatch.setattr("sipx.managed.RETRY_DELAY", 0.01)
+    seen: list[int] = []
+    silent = 3 if challenged else 2
+
+    def received(request: Request) -> None:
+        seen.append(request.cseq.number)
+
+    hooks = {"incoming_request": [received]}
+    async with (
+        AsyncUserAgent(**settings(), event_hooks=hooks) as server,
+        AsyncUserAgent(**settings(timeout=0.1), auth=("alice", "secret")) as ua,
+    ):
+
+        @server.on(method)
+        async def answer(request: Request) -> Response:
+            number = request.cseq.number
+            if number == silent:
+                await asyncio.sleep(0.3)
+            if challenged and number == 2:
+                headers = [("WWW-Authenticate", 'Digest realm="x", nonce="n"')]
+                return Response.for_request(
+                    request, 401, to_tag=new_tag(), headers=headers
+                )
+            headers = [("SIP-ETag", "e")]
+            return Response.for_request(request, 200, to_tag=new_tag(), headers=headers)
+
+        if method == "REGISTER":
+            await ua.register(address(server))
+        else:
+            await ua.publish(address(server), b"open")
+        async with asyncio.timeout(2):
+            while len(seen) < 4:  # noqa: ASYNC110 - waiting on the refresh task
+                await asyncio.sleep(0.01)
+    assert seen == sorted(set(seen))
+
+
 async def test_registration_refused() -> None:
     async with (
         AsyncUserAgent(**settings()) as server,
