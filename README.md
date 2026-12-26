@@ -1,5 +1,12 @@
 # sipx
 
+[![lint](https://img.shields.io/github/actions/workflow/status/oornnery/sipx/lint.yml?branch=master&label=lint)](https://github.com/oornnery/sipx/actions/workflows/lint.yml)
+[![test](https://img.shields.io/github/actions/workflow/status/oornnery/sipx/test.yml?branch=master&label=test)](https://github.com/oornnery/sipx/actions/workflows/test.yml)
+[![release](https://img.shields.io/github/v/release/oornnery/sipx)](https://github.com/oornnery/sipx/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/sipx)](https://pypi.org/project/sipx/)
+[![Python](https://img.shields.io/pypi/pyversions/sipx)](https://pypi.org/project/sipx/)
+[![PyPI downloads](https://img.shields.io/pypi/dm/sipx)](https://pypistats.org/packages/sipx)
+
 SIP for Python: a sans-I/O protocol core and an asyncio user agent. One class,
 `AsyncUserAgent`, is both client and server on one socket. It needs Python 3.14
 and has no runtime dependency.
