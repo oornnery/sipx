@@ -2,7 +2,7 @@
 
 ## Current Objective
 
-`sipx` was rebuilt as **5.0.0** on `dev`: one package, a sans-I/O core in `src/sipx/core` and an async user agent on top, ported and cut down from an unpublished v5 line. Plan and order: `TODO.md` and the `v5` milestone (issues 7-28, bugs 30-49). Done and pending per block: `TODO.md` and `CHANGELOG.md`. Released on 2026-12-23. The command line has its live screens (5.0.2) and signalling runs over TLS (5.0.3). `skills/sipx` teaches it to AI agents (5.0.4). The ladder of `sipx call` shows the messages (5.0.5). `sipx run` runs scenarios (5.0.6). `sipx bench` edits and runs them on a full screen (5.0.8), and its editor keeps the indentation (5.0.10), has vi keys (5.0.11) and copies text (5.0.12). Everything below describes 4.0.0.
+`sipx` was rebuilt as **5.0.0** on `dev`: one package, a sans-I/O core in `src/sipx/core` and an async user agent on top, ported and cut down from an unpublished v5 line. Plan and order: `TODO.md` and the `v5` milestone (issues 7-28, bugs 30-49). Done and pending per block: `TODO.md` and `CHANGELOG.md`. Released on 2026-12-23. The command line has its live screens (5.0.2) and signalling runs over TLS (5.0.3). `skills/sipx` teaches it to AI agents (5.0.4). The ladder of `sipx call` shows the messages (5.0.5). `sipx run` runs scenarios (5.0.6). `sipx bench` edits and runs them on a full screen (5.0.8), and its editor keeps the indentation (5.0.10), has vi keys (5.0.11) and copies text (5.0.12). A comma waits in `sipx call --dtmf` (5.0.13). Everything below describes 4.0.0.
 
 ## Sources Read
 
@@ -337,7 +337,7 @@ Maintained English files in the current structure are the source of truth. `IDEA
 
 ## Next
 
-1. Decide license before public distribution and Asterisk/commercial positioning.
+1. Done: the license is MIT (5.0.13).
 2. Optional: unify `sip/` sans-I/O toolkit with `protocol/` (deferred — unique, tested).
 3. Run live smoke of FastAPI app and root examples against a cooperative SIP peer.
 4. Decide fate of untracked `qa_tls_scenarios.py`.
@@ -359,7 +359,7 @@ Maintained English files in the current structure are the source of truth. `IDEA
 
 ## Open Questions
 
-- License choice before public release is still open.
+- The license is MIT since 5.0.13.
 - Next advanced media/runtime priority is still open: recordings/transcripts, jitter/RTCP/impairment, or AI slow-path behavior.
 - GitHub release draft policy after `1.2.0` should keep only the latest draft release before publishing.
 - LLM provider scope after the OpenAI-compatible template is still open.

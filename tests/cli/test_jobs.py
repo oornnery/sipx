@@ -82,6 +82,18 @@ async def test_call_as_json(capsys) -> None:
     assert found["sent"] > 0 and found["codec"] == "PCMU"
 
 
+async def test_a_comma_waits_before_the_digits(capsys) -> None:
+    digits: list[str] = []
+    async with agent() as ua:
+        answering(ua, digits)
+        argv = ("call", uri_of(ua), "--dtmf", ",4,2", "--duration", "0.1", "--json")
+        assert await run(*argv) == 0
+    found = json.loads(capsys.readouterr().out)
+    assert digits[:2] == ["4", "2"]
+    assert 4 < found["duration"] < 6  # two pauses
+    assert found["sent"] > 180  # the audio goes on meanwhile
+
+
 async def test_refused_call_as_json(capsys) -> None:
     async with agent() as ua:
 

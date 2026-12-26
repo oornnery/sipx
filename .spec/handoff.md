@@ -2,7 +2,7 @@
 
 ## Summary
 
-**5.0.0** was rebuilt on `dev`: single package, `src/sipx` with `sipx/core` sans-I/O, checked by `tests/test_layers.py`. Done, pending and order: `TODO.md`; what each block brought: `CHANGELOG.md`. `uv run task check` is the gate. Released on 2026-12-23, and 5.0.9 on the same day with TLS, the skill, `sipx run` and `sipx bench`. 5.0.10, on `dev`, raises tuitela to 0.3.11, and 5.0.11 adds vi keys, panel widths, colours and addresses to `sipx bench`. 5.0.12 puts its message beside the ladder and copies text. The rest of this file describes 4.0.0.
+**5.0.0** was rebuilt on `dev`: single package, `src/sipx` with `sipx/core` sans-I/O, checked by `tests/test_layers.py`. Done, pending and order: `TODO.md`; what each block brought: `CHANGELOG.md`. `uv run task check` is the gate. Released on 2026-12-23, and 5.0.9 on the same day with TLS, the skill, `sipx run` and `sipx bench`. 5.0.10 raises tuitela to 0.3.11, and 5.0.11 adds vi keys, panel widths, colours and addresses to `sipx bench`. 5.0.12 puts its message beside the ladder and copies text, and was released on 2026-12-23. 5.0.13, on `dev`, makes a comma wait in `sipx call --dtmf`. The rest of this file describes 4.0.0.
 
 Block `3.7.0` fixed hostname response correlation (`_remote_matches`), added `cancel.py`, CLI `--no-rport`/`--no-retransmit`, FastAPI `/sip/invite` + `/sip/cancel`. P0/P1/P2 RFC hardening is complete. `AsyncClient` is the only client runtime.
 
@@ -31,7 +31,7 @@ Block `3.7.0` fixed hostname response correlation (`_remote_matches`), added `ca
 
 ## Recommended Next Task
 
-1. Decide license before broader public distribution.
+1. Done: the license is MIT (5.0.13).
 2. Decide fate of untracked `qa_tls_scenarios.py`.
 3. Optional live smoke: FastAPI app and root examples against a cooperative SIP peer.
 4. Optional: SDP/RTP orchestration on `AsyncClient` for softphone-style ergonomics.

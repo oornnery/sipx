@@ -15,7 +15,10 @@ from sipx.rtp import RtpSession
 
 SAMPLE_RATE = 8000
 DIGITS = "0123456789*#ABCD"
+PAUSE = ","
+PAUSE_SECONDS = 2  # what phones wait for a comma
 _CHUNK = SAMPLE_RATE // 10 * 2  # bytes in 100 ms, one step of the meter
+_PAUSE_CHUNKS = PAUSE_SECONDS * 10
 _METER = 20  # steps shown
 _BARS = "▁▂▃▄▅▆▇█"
 _FLOOR = -60.0  # dB, the lowest bar
@@ -50,27 +53,34 @@ class Audio:
         self._pressed: asyncio.Queue[str] = asyncio.Queue()
 
     def press(self, digits: Iterable[str]) -> None:
-        """Queue ``digits``, sent as RFC 4733 events."""
+        """Queue ``digits``, sent as RFC 4733 events; a comma waits."""
         for digit in digits:
             self._pressed.put_nowait(digit)
 
     async def dialed(self) -> None:
-        """Return once every queued digit was sent."""
+        """Return once every queued digit was sent and every pause is over."""
         await self._pressed.join()
 
     async def send(self) -> None:
         """Send until cancelled."""
-        at = 0
+        at = pause = 0
         while True:
-            if not self._pressed.empty():
+            if not pause and not self._pressed.empty():
                 digit = self._pressed.get_nowait()
-                await self.rtp.send_dtmf(digit)
-                self.digits += digit
-                self._pressed.task_done()
+                if digit == PAUSE:
+                    pause = _PAUSE_CHUNKS
+                else:
+                    await self.rtp.send_dtmf(digit)
+                    self.digits += digit
+                    self._pressed.task_done()
             chunk = self._pcm[at : at + _CHUNK] or bytes(_CHUNK)
             at += _CHUNK
             self.sent.append(peak(chunk))
             await self.rtp.play(chunk)
+            if pause:
+                pause -= 1
+                if not pause:
+                    self._pressed.task_done()
 
     async def listen(self) -> None:
         """Measure what arrives until the session closes."""

@@ -1,5 +1,13 @@
 # sipx
 
+[![lint](https://img.shields.io/github/actions/workflow/status/oornnery/sipx/lint.yml?branch=master&label=lint)](https://github.com/oornnery/sipx/actions/workflows/lint.yml)
+[![test](https://img.shields.io/github/actions/workflow/status/oornnery/sipx/test.yml?branch=master&label=test)](https://github.com/oornnery/sipx/actions/workflows/test.yml)
+[![release](https://img.shields.io/github/v/release/oornnery/sipx)](https://github.com/oornnery/sipx/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/sipx)](https://pypi.org/project/sipx/)
+[![Python](https://img.shields.io/pypi/pyversions/sipx)](https://pypi.org/project/sipx/)
+[![PyPI downloads](https://img.shields.io/pypi/dm/sipx)](https://pypistats.org/packages/sipx)
+[![license](https://img.shields.io/github/license/oornnery/sipx)](https://github.com/oornnery/sipx/blob/master/LICENSE)
+
 SIP for Python: a sans-I/O protocol core and an asyncio user agent. One class,
 `AsyncUserAgent`, is both client and server on one socket. It needs Python 3.14
 and has no runtime dependency.
@@ -216,6 +224,8 @@ without the extra, the output is plain text.
 
 - `call` hangs up after 10 seconds, or when you press `q` on the live screen.
   `--ladder` prints who sent what and when, `--json` the result for a script.
+- `--dtmf` sends the digits as soon as the call is answered. A comma waits 2 seconds, for
+  a menu that speaks before it listens: `--dtmf ",42#"`, or `--dtmf "1,,2"`.
 - `answer` registers when `--aor` is given and otherwise only listens.
 - `watch` shows who is in a call (BLF, the `dialog` event). A bare name is at
   the domain of `--aor`.
@@ -384,3 +394,4 @@ uv run task check
 - [Interop lab](docs/interop.md): Asterisk and SIPp.
 - [Migrating from 4.0.0](docs/migration.md)
 - [Changelog](CHANGELOG.md)
+- License: [MIT](LICENSE)

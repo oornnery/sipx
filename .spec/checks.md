@@ -12,6 +12,7 @@
 
 | Date | Command | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-23 | `task lint`, `types`, `sec`, pytest in three parts (5.0.13) | pass | 993 tests on 3.14, Linux; `sipx call --dtmf ,42#` against extension 700 of the Asterisk lab |
 | 2026-12-23 | `task lint`, `types`, `sec`, pytest in three parts (5.0.12) | pass | 992 tests on 3.14, Linux; screens of `sipx bench` at 130 columns |
 | 2026-12-23 | `task lint`, `types`, `sec`, pytest in three parts (5.0.11) | pass | 986 tests on 3.14, Linux; screens of `sipx bench` at 130, 110 and 80 columns |
 | 2026-12-23 | `task lint`, `types`, `sec`, pytest in three parts (5.0.10) | pass | 978 tests on 3.14, Linux, with tuitela 0.3.11 |
