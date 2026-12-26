@@ -31,7 +31,7 @@ Block `3.7.0` fixed hostname response correlation (`_remote_matches`), added `ca
 
 ## Recommended Next Task
 
-1. Decide license before broader public distribution.
+1. Done: the license is MIT (5.0.13).
 2. Decide fate of untracked `qa_tls_scenarios.py`.
 3. Optional live smoke: FastAPI app and root examples against a cooperative SIP peer.
 4. Optional: SDP/RTP orchestration on `AsyncClient` for softphone-style ergonomics.

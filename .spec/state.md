@@ -337,7 +337,7 @@ Maintained English files in the current structure are the source of truth. `IDEA
 
 ## Next
 
-1. Decide license before public distribution and Asterisk/commercial positioning.
+1. Done: the license is MIT (5.0.13).
 2. Optional: unify `sip/` sans-I/O toolkit with `protocol/` (deferred — unique, tested).
 3. Run live smoke of FastAPI app and root examples against a cooperative SIP peer.
 4. Decide fate of untracked `qa_tls_scenarios.py`.
@@ -359,7 +359,7 @@ Maintained English files in the current structure are the source of truth. `IDEA
 
 ## Open Questions
 
-- License choice before public release is still open.
+- The license is MIT since 5.0.13.
 - Next advanced media/runtime priority is still open: recordings/transcripts, jitter/RTCP/impairment, or AI slow-path behavior.
 - GitHub release draft policy after `1.2.0` should keep only the latest draft release before publishing.
 - LLM provider scope after the OpenAI-compatible template is still open.

@@ -6,6 +6,7 @@
 
 - `sipx call --dtmf`: a comma waits 2 seconds, for a menu that speaks before it
   listens, as in `,42#`.
+- The MIT license. 4.0.0 to 5.0.12 were published without one.
 
 ## 5.0.12 - 2026-12-23
 

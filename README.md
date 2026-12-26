@@ -6,6 +6,7 @@
 [![PyPI](https://img.shields.io/pypi/v/sipx)](https://pypi.org/project/sipx/)
 [![Python](https://img.shields.io/pypi/pyversions/sipx)](https://pypi.org/project/sipx/)
 [![PyPI downloads](https://img.shields.io/pypi/dm/sipx)](https://pypistats.org/packages/sipx)
+[![license](https://img.shields.io/github/license/oornnery/sipx)](https://github.com/oornnery/sipx/blob/master/LICENSE)
 
 SIP for Python: a sans-I/O protocol core and an asyncio user agent. One class,
 `AsyncUserAgent`, is both client and server on one socket. It needs Python 3.14
@@ -393,3 +394,4 @@ uv run task check
 - [Interop lab](docs/interop.md): Asterisk and SIPp.
 - [Migrating from 4.0.0](docs/migration.md)
 - [Changelog](CHANGELOG.md)
+- License: [MIT](LICENSE)

@@ -7,7 +7,6 @@
 | O3 | First STT/TTS providers? | local fake, OpenAI, Deepgram, ElevenLabs, other | Before media/AI adapters. |
 | O4 | Artifact retention policy? | local only, configurable TTL, encrypted storage | Before real recordings/transcripts. |
 | O5 | Asterisk test environment? | Docker lab exists; external PBX optional | Before non-local integration expansion. |
-| O6 | License? | MIT/Apache/proprietary/other | Before public distribution and Asterisk positioning. |
 | O7 | Config format? | `harness.toml` profiles exist; YAML scenarios still optional | Before richer scenario runner UX. |
 | O8 | SIP runtime next scope? | media wiring, live inspector, advanced dialogs | After current SPEC completion. |
 | O9 | PJSIP runtime priority? | after SIP lab mode and Asterisk lab; only if interop demand appears | Before optional runtime work. |
